@@ -15,6 +15,10 @@ Open `multi-boss-fluent.luau` in your executor and execute it after the game fin
 
 The event fight interval defaults to 0.6 seconds and can be adjusted in Event Bosses. Server cooldowns, unlocks, proximity requirements, and battle slots still apply.
 
+## Footprints quest guide
+
+Execute `footprints-guide.luau` for a yellow tracer, marker, and distance label pointing to the Footprints quest entrance at the snow globe stairs. The marker clears when the trail starts. Re-executing replaces the previous guide.
+
 ## Standalone Gift ESP
 
 `christmas-gift-esp.luau` is the separate Gift ESP script. Use the integrated version above when running Multi Boss.
