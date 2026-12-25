@@ -34,6 +34,8 @@ local sealedTab = window:AddTab({Title = "Sealed Boss", Icon = "lock"})
 local eventTab = window:AddTab({Title = "Event Bosses", Icon = "snowflake"})
 local logTab = window:AddTab({Title = "Status", Icon = "list"})
 local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
+local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
+local weatherTab = window:AddTab({Title = "Weather", Icon = "cloud"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 local rows = {
     {folder = "Meliodas", name = "Demon Prince"},
@@ -77,6 +79,8 @@ local cursor, lastAttempt, lastFinished = 0, -100, -100
 local message = "Ready. Select bosses and their borders before enabling Auto Boss."
 local connections = {}
 local cleanupTasks = {}
+local expedition: any = {enabled = false, weatherOnly = true, weathers = {}, note = "Off", queue = {}, claimed = 0, restarted = 0}
+local weatherTools: any = {rows = {}, dropdowns = {}, sort = "Rarity tier", webhook = false, notify = {}, url = "", note = "Off", sent = {}}
 local optionsByFolder = {}
 local wins, losses = 0, 0
 local stopEvent = Instance.new("BindableEvent")
@@ -114,6 +118,9 @@ local function status()
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
         antiAfkStatus = antiAfkStatus, antiAfkBlockedRejoins = antiAfkBlockedRejoins,
+        expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
+            claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue},
+        weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note},
         krampus = {enabled = krampusRow.selected, note = krampusRow.note,
             retryIn = math.max(0, math.ceil(krampusRow.nextAt - os.clock())),
             bars = factoryState and factoryState.bars, parts = factoryState and factoryState.parts}}
@@ -561,6 +568,325 @@ local function renderGiftESP()
     end
 end
 
+-- Weather rarity tiers come from the game's weather store. Buffs come only from observed server data.
+do
+    local client = importModule(modules.WeatherClient_client)
+    local http = game:GetService("HttpService")
+    local path = "CardChronicles/MultiBoss/" .. tostring(player.UserId) .. "/weather-observed.json"
+    local catalog = {
+        {"Resurrected", 7.5}, {"Manga", 6.5}, {"Graveyard", 6}, {"Celestial's Domain", 5.5},
+        {"Novel", 5}, {"Great Cataclysm", 4.5}, {"Nebula", 4}, {"Blizzard", 3.5},
+        {"Inferno", 3}, {"Sunshower", 2.75}, {"Blood Rain", 2.5}, {"Sandstorm", 2}, {"Rain", 1}, {"Clear", 0}
+    }
+    local function normalize(value)
+        local key = tostring(value or "Clear"):lower():gsub("[^%w]", "")
+        return if key == "none" or key == "default" or key == "" then "clear" else key
+    end
+    weatherTools.normalize = normalize
+    for _, row in ipairs(catalog) do weatherTools.rows[normalize(row[1])] = {name = row[1], tier = row[2]} end
+    pcall(function()
+        if isfile(path) then
+            for key, row in pairs(http:JSONDecode(readfile(path))) do
+                if type(row) == "table" and type(row.name) == "string" then
+                    local target = weatherTools.rows[key] or {name = row.name}
+                    for _, field in ipairs({"luckMult", "luckBonusPct", "borderBonusPct"}) do target[field] = tonumber(row[field]) end
+                    weatherTools.rows[key] = target
+                end
+            end
+        end
+    end)
+    local function values()
+        local rows = {}
+        for _, row in pairs(weatherTools.rows) do table.insert(rows, row) end
+        local field = ({["Luck multiplier"] = "luckMult", ["Luck bonus"] = "luckBonusPct", ["Border bonus"] = "borderBonusPct"})[weatherTools.sort] or "tier"
+        table.sort(rows, function(a, b)
+            local av, bv = tonumber(a[field]) or -1, tonumber(b[field]) or -1
+            if av ~= bv then return av > bv end
+            if (a.tier or -1) ~= (b.tier or -1) then return (a.tier or -1) > (b.tier or -1) end
+            return a.name < b.name
+        end)
+        local result = {}
+        for _, row in ipairs(rows) do table.insert(result, row.name) end
+        return result
+    end
+    weatherTools.values = values
+    local function buffText(row)
+        if not row or row.luckMult == nil then return "Buff not observed yet" end
+        return string.format("%gx Luck | +%g%% Luck | +%g%% Border Chance", row.luckMult, row.luckBonusPct or 0, row.borderBonusPct or 0)
+    end
+    local details = weatherTab:AddParagraph({Title = "Weather rarity / buffs", Content = "Loading"})
+    weatherTab:AddParagraph({Title = "Weather sorting", Content = "Highest first. Rarity uses the game's tier ranking, not an exact spawn probability. Buff sorting uses observed server values; unknown values are last. Limited events are separate from weather."})
+    local function refresh()
+        setthreadidentity(8)
+        local names = values()
+        local lines = {}
+        for _, name in ipairs(names) do
+            local row = weatherTools.rows[normalize(name)]
+            table.insert(lines, name .. " | " .. (if row.tier then "Tier " .. row.tier else "Special / unranked") .. "\n" .. buffText(row))
+        end
+        details:SetDesc(table.concat(lines, "\n"))
+        for _, drop in ipairs(weatherTools.dropdowns) do drop:SetValues(names) end
+    end
+    local sortOption = weatherTab:AddDropdown("CCWeatherSort", {Title = "Sort weather by", Values = {"Rarity tier", "Luck multiplier", "Luck bonus", "Border bonus"}, Default = 1})
+    sortOption:OnChanged(function(value) weatherTools.sort = value; refresh() end)
+    local notifyOption = weatherTab:AddToggle("CCWeatherWebhook", {Title = "Weather webhook", Default = false})
+    notifyOption:OnChanged(function(value) weatherTools.webhook = value == true end)
+    local rareOption = weatherTab:AddDropdown("CCWeatherNotifyTypes", {Title = "Notify for weather", Values = values(), Multi = true,
+        Default = {"Resurrected", "Manga", "Celestial's Domain", "Great Cataclysm", "Blizzard", "Blood Rain"}})
+    rareOption:OnChanged(function(value) weatherTools.notify = table.clone(value) end)
+    table.insert(weatherTools.dropdowns, rareOption)
+    local urlOption = weatherTab:AddInput("CCWeatherWebhookURL", {Title = "Webhook URL", Default = "", Placeholder = "https://discord.com/api/webhooks/...", Finished = true})
+    urlOption:OnChanged(function(value) weatherTools.url = tostring(value):match("^%s*(.-)%s*$") end)
+    local webhookStatus = weatherTab:AddParagraph({Title = "Webhook status", Content = "Off"})
+    local latest
+    local eventToken = 0
+    local function selected(key)
+        for name, on in pairs(weatherTools.notify) do if on and normalize(name) == key then return true end end
+        return false
+    end
+    local function send(data, token)
+        if not weatherTools.webhook or not alive or Fluent.Unloaded or token ~= eventToken then return end
+        if client.GetActiveWeatherKey() ~= data.key or data.expiresAt <= workspace:GetServerTimeNow() then return end
+        local key = normalize(data.key)
+        if not selected(key) then return end
+        if not weatherTools.url:match("^https://[^%s]+$") then weatherTools.note = "Enter an HTTPS webhook URL"; return end
+        local id = game.JobId .. ":" .. key .. ":" .. tostring(data.expiresAt)
+        if weatherTools.sent[id] then return end
+        local sender = if type(request) == "function" then request else http_request
+        if type(sender) ~= "function" then weatherTools.note = "Executor HTTP request unavailable"; return end
+        weatherTools.sent[id] = true
+        local url = weatherTools.url
+        local row = weatherTools.rows[key]
+        local body = http:JSONEncode({username = "Card Chronicles", allowed_mentions = {parse = {}}, embeds = {{
+            title = "Weather: " .. tostring(data.display or data.key),
+            description = buffText(row), color = 10181046,
+            fields = {{name = "Player", value = player.Name, inline = true},
+                {name = "Time left", value = tostring(math.max(0, math.floor((tonumber(data.expiresAt) or workspace:GetServerTimeNow()) - workspace:GetServerTimeNow()))) .. "s", inline = true},
+                {name = "Server", value = game.JobId}},
+        }}})
+        for attempt = 1, 3 do
+            if not alive or Fluent.Unloaded or not weatherTools.webhook or token ~= eventToken or url ~= weatherTools.url then return end
+            local ok, response = pcall(sender, {Url = url, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = body})
+            local code = ok and type(response) == "table" and tonumber(response.StatusCode) or 0
+            if code >= 200 and code < 300 then weatherTools.note = "Sent: " .. tostring(data.display or data.key); return end
+            weatherTools.note = "Webhook failed (HTTP " .. code .. ")"
+            if code ~= 0 and code ~= 429 and code < 500 then return end
+            if attempt < 3 then task.wait(15 * attempt) end
+        end
+    end
+    local function observe(data)
+        if not alive or type(data) ~= "table" or not data.active or type(data.key) ~= "string" then return end
+        local key = normalize(data.key)
+        local row = weatherTools.rows[key] or {name = data.display or data.key}
+        local changed = false
+        for _, field in ipairs({"luckMult", "luckBonusPct", "borderBonusPct"}) do
+            local value = tonumber(data[field])
+            if value ~= nil and row[field] ~= value then row[field] = value; changed = true end
+        end
+        weatherTools.rows[key] = row
+        if changed then
+            pcall(function()
+                for _, dir in ipairs({"CardChronicles", "CardChronicles/MultiBoss", "CardChronicles/MultiBoss/" .. player.UserId}) do if not isfolder(dir) then makefolder(dir) end end
+                writefile(path, http:JSONEncode(weatherTools.rows))
+            end)
+            refresh()
+        end
+        local expires = tonumber(data.expiresAt) or workspace:GetServerTimeNow() + (tonumber(data.timeRemaining or data.duration) or 0)
+        if expires <= workspace:GetServerTimeNow() then return end
+        if not latest or normalize(latest.key) ~= key or math.abs(latest.expiresAt - expires) > 2 then
+            eventToken += 1
+            latest = table.clone(data)
+            latest.expiresAt = expires
+            local token = eventToken
+            task.spawn(function() send(latest, token) end)
+        end
+    end
+    for _, packet in ipairs({packets.WeatherSync, packets.WeatherUpdate}) do
+        table.insert(connections, packet.OnClientEvent:Connect(observe))
+    end
+    -- Bootstrap the current server payload read-only from the native UI cache.
+    pcall(function()
+        for _, value in pairs(getupvalues(client.GetCurrentForGenerationUI)) do
+            if type(value) == "table" and value.key == client.GetActiveWeatherKey() then observe(value) end
+        end
+    end)
+    task.spawn(function()
+        while alive and not Fluent.Unloaded do
+            setthreadidentity(8)
+            webhookStatus:SetDesc(if weatherTools.webhook then weatherTools.note else "Off")
+            if latest and client.GetActiveWeatherKey() ~= latest.key then latest = nil; eventToken += 1 end
+            task.wait(2)
+        end
+    end)
+    weatherTools.configure = function(arg)
+        if arg.enabled ~= nil then notifyOption:SetValue(arg.enabled == true) end
+        if type(arg.weathers) == "table" then rareOption:SetValue(arg.weathers) end
+        if arg.sort then sortOption:SetValue(arg.sort) end
+    end
+    refresh()
+end
+
+-- Expedition operations run serially and retain the exact original card stacks across retries.
+do
+    local weatherClient = importModule(modules.WeatherClient_client)
+    local http = game:GetService("HttpService")
+    local folder = "CardChronicles/MultiBoss/" .. tostring(player.UserId)
+    local queuePath = folder .. "/expedition-restart.json"
+    local summary = expeditionTab:AddParagraph({Title = "Live status", Content = "Off"})
+    expeditionTab:AddParagraph({Title = "Claim and repeat", Content = "Claims completed expeditions only in selected weather, then repeats the same tier with the same five card IDs and borders.\nWorks independently of Auto Boss. Start your first expedition in the game's menu. No skip items are used."})
+    local toggle = expeditionTab:AddToggle("CCAutoExpedition", {Title = "Auto claim + repeat", Default = false})
+    local weatherToggle = expeditionTab:AddToggle("CCExpeditionWeatherOnly", {Title = "Only claim in selected weather", Default = true})
+    local weatherValues = weatherTools.values()
+    local filters = expeditionTab:AddDropdown("CCExpeditionWeathers", {Title = "Allowed claim weather", Values = weatherValues, Multi = true, Default = {}})
+    table.insert(weatherTools.dropdowns, filters)
+    local function normalize(value)
+        return weatherTools.normalize(value)
+    end
+    local function weatherAllowed()
+        if not expedition.weatherOnly then return true end
+        local key = normalize(weatherClient.GetActiveWeatherKey())
+        for name, selected in pairs(expedition.weathers) do
+            if selected and normalize(name) == key then return true end
+        end
+        return false
+    end
+    local function saveQueue()
+        for _, path in ipairs({"CardChronicles", "CardChronicles/MultiBoss", folder}) do
+            if not isfolder(path) then makefolder(path) end
+        end
+        writefile(queuePath, http:JSONEncode({version = 1, userId = player.UserId, queue = expedition.queue}))
+    end
+    local storageOK, storageError = pcall(function()
+        if isfile(queuePath) then
+            local saved = http:JSONDecode(readfile(queuePath))
+            assert(saved.version == 1 and saved.userId == player.UserId and type(saved.queue) == "table", "Invalid restart file")
+            for _, q in pairs(saved.queue) do
+                assert(type(q) == "table" and type(q.tier) == "string" and type(q.cards) == "table" and #q.cards == 5
+                    and type(q.slot) == "number" and type(q.startedAt) == "number", "Invalid saved expedition")
+                for _, card in ipairs(q.cards) do
+                    assert(type(card.id) == "number" and type(card.border) == "string", "Invalid saved card")
+                end
+            end
+            expedition.queue = saved.queue
+        end
+        saveQueue()
+    end)
+    local function sameCards(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+        local counts = {}
+        for _, c in ipairs(a) do
+            local key = tostring(c.id) .. ":" .. tostring(c.border)
+            counts[key] = (counts[key] or 0) + 1
+        end
+        for _, c in ipairs(b) do
+            local key = tostring(c.id) .. ":" .. tostring(c.border)
+            if not counts[key] or counts[key] <= 0 then return false end
+            counts[key] -= 1
+        end
+        return true
+    end
+    local function getState()
+        local state = packets.ExpeditionGetState:Fire()
+        assert(type(state) == "table" and type(state.active) == "table", "Could not read expedition state")
+        return state
+    end
+    local function processQueue(state)
+        for key, q in pairs(expedition.queue) do
+            if not alive or not expedition.enabled or Fluent.Unloaded then return end
+            local original, replacement
+            for _, run in ipairs(state.active) do
+                if run.slot == q.slot and run.startedAt == q.startedAt then original = run
+                elseif run.tier == q.tier then replacement = run end
+            end
+            if original then
+                -- Re-check weather immediately before every claim, including retries.
+                if not weatherAllowed() then expedition.note = "Completed; waiting for selected weather"; return end
+                local result = packets.ExpeditionClaim:Fire({slot = q.slot, redeploy = false})
+                if not alive then return end
+                if type(result) ~= "table" or not result.ok then
+                    expedition.note = "Claim retry: " .. tostring(type(result) == "table" and result.reason or "no response")
+                    return
+                end
+                expedition.claimed += 1
+                expedition.note = "Claimed; preparing original team"
+                -- A lost response is reconciled against fresh server state on the next pass.
+                return
+            elseif replacement then
+                if sameCards(replacement.cards, q.cards) then
+                    expedition.queue[key] = nil
+                    saveQueue()
+                    expedition.note = "Repeat confirmed: " .. q.tier
+                else
+                    expedition.note = "Repeat paused: this tier already has another team"
+                    return
+                end
+            else
+                -- Weather gates claiming only; a confirmed/missing claimed run may restart in any weather.
+                expedition.note = "Repeating " .. q.tier .. " with original cards"
+                local result = packets.ExpeditionStart:Fire({tier = q.tier, cards = q.cards})
+                if not alive then return end
+                if type(result) == "table" and result.ok then
+                    expedition.restarted += 1
+                    expedition.note = "Repeat sent; confirming server state"
+                else
+                    expedition.note = "Repeat retry: " .. tostring(type(result) == "table" and result.reason or "no response")
+                end
+                -- Keep the durable queue until GetState confirms the replacement, even after timeout.
+                return
+            end
+        end
+    end
+    local function step()
+        if not storageOK then expedition.note = "Restart storage unavailable: " .. tostring(storageError); return end
+        local state = getState()
+        if not alive or not expedition.enabled or Fluent.Unloaded then return end
+        if next(expedition.queue) then saveQueue(); processQueue(state); return end
+        expedition.note = "Expeditions running"
+        if #state.active == 0 then expedition.note = "No active expeditions; start one in the game menu" end
+        for _, run in ipairs(state.active) do
+            if run.ready == true then
+                if not weatherAllowed() then expedition.note = "Completed; waiting for selected weather"; return end
+                assert(type(run.cards) == "table" and #run.cards == 5 and type(run.startedAt) == "number", "Original expedition team unavailable")
+                local cards = {}
+                for _, card in ipairs(run.cards) do
+                    assert(type(card.id) == "number" and type(card.border) == "string", "Original card identity unavailable")
+                    table.insert(cards, {id = card.id, border = card.border})
+                end
+                local key = tostring(run.slot) .. ":" .. tostring(run.startedAt)
+                expedition.queue[key] = {slot = run.slot, startedAt = run.startedAt, tier = run.tier, cards = cards}
+                saveQueue() -- Persist BEFORE claim so a re-execute cannot lose the team.
+                processQueue(state)
+                return
+            end
+        end
+    end
+    local function render()
+        setthreadidentity(8)
+        expedition.weather = weatherClient.GetActiveWeatherKey() or "Clear"
+        summary:SetDesc("Weather: " .. tostring(expedition.weather) .. "\n" .. (if expedition.enabled then expedition.note else "Off")
+            .. "\nClaimed: " .. expedition.claimed .. " | Repeated: " .. expedition.restarted)
+    end
+    toggle:OnChanged(function(value) expedition.enabled = value == true end)
+    weatherToggle:OnChanged(function(value) expedition.weatherOnly = value == true end)
+    filters:OnChanged(function(value) expedition.weathers = table.clone(value) end)
+    expedition.configure = function(arg)
+        if arg.enabled ~= nil then toggle:SetValue(arg.enabled == true) end
+        if arg.weatherOnly ~= nil then weatherToggle:SetValue(arg.weatherOnly == true) end
+        if type(arg.weathers) == "table" then filters:SetValue(arg.weathers) end
+    end
+    task.spawn(function()
+        task.wait(2) -- Allow the saved account config to load first.
+        while alive and not Fluent.Unloaded do
+            if expedition.enabled then
+                local ok, err = pcall(step)
+                if not ok then expedition.note = "Retry in 10s: " .. tostring(err) end
+            end
+            if alive and not Fluent.Unloaded then render() end
+            task.wait(10)
+        end
+    end)
+end
+
 local theme = settingsTab:AddDropdown("CCTheme", {
     Title = "Theme", Values = {"Dark", "Darker", "Light", "Aqua", "Amethyst", "Rose"},
     Multi = false, Default = 1
@@ -672,6 +998,8 @@ control.OnInvoke = function(action, arg)
     setthreadidentity(8)
     if action == "status" then return status() end
     if action == "esp_status" then return espState end
+    if action == "configure_expedition" and type(arg) == "table" then expedition.configure(arg); return true end
+    if action == "configure_weather" and type(arg) == "table" then weatherTools.configure(arg); return true end
     if action == "configure_sealed" and type(arg) == "table" then
         if arg.enabled ~= nil then sealedOption:SetValue(arg.enabled == true) end
         if arg.smart ~= nil then smartSealedOption:SetValue(arg.smart == true) end
