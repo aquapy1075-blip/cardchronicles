@@ -10,6 +10,7 @@ local packets = importModule(RS.Shared.PacketDefine)
 local notifications = importModule(modules.NotificationUI)
 local nativeBoss = importModule(modules.BossUI)
 local rewards = importModule(modules.RewardRevealUI_client)
+local fightRenderer = importModule(modules.FightRenderer)
 local factoryConfig = importModule(RS.Shared.SaveChristmasConfig).FACTORY
 local old = player:FindFirstChild("_CCMultiBossStop")
 if old then
@@ -44,6 +45,9 @@ local rows = {
 }
 local borders = {"Base", "Gold", "Magmatic", "Abyssal", "Mystic", "Chronicle"}
 local alive, enabled = true, false
+local autoHideBattle = true
+local lastAutoHiddenSlot = nil
+local hiddenBattleCount = 0
 local pending = nil
 local movingRow = nil
 local autoWalk = true
@@ -83,7 +87,8 @@ local function status()
         })
     end
     return {enabled = enabled, pending = pending and pending.folder,
-        message = message, wins = wins, losses = losses, bosses = list}
+        message = message, wins = wins, losses = losses, bosses = list,
+        autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount}
 end
 local function stop()
     setthreadidentity(8)
@@ -104,7 +109,47 @@ main:AddParagraph({
 })
 local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
 
-main:AddButton({Title = "Stop Auto Boss", Callback = function() master:SetValue(false) end})
+local hideBattleOption = main:AddToggle("CCAutoHideBattle", {
+    Title = "Auto hide battle", Description = "Hide the battle view while fights continue in the background.",
+    Default = true
+})
+local function restoreHiddenBattle()
+    local slot = lastAutoHiddenSlot
+    lastAutoHiddenSlot = nil
+    if slot and fightRenderer.HasFight(slot) and fightRenderer.Show(slot) then return end
+    for candidate = 1, 2 do
+        if fightRenderer.HasFight(candidate) and fightRenderer.Show(candidate) then return end
+    end
+end
+hideBattleOption:OnChanged(function(value)
+    setthreadidentity(8)
+    autoHideBattle = value == true
+    if not autoHideBattle then restoreHiddenBattle() end
+end)
+table.insert(cleanupTasks, restoreHiddenBattle)
+local function hideVisibleBattles()
+    setthreadidentity(8)
+    if not autoHideBattle then return end
+    -- The renderer supports two battle slots. Use its Hide action so fights keep running.
+    for _ = 1, 2 do
+        local slot = fightRenderer.GetFullscreenSlot()
+        if not slot then break end
+        if fightRenderer.Hide(slot) then
+            lastAutoHiddenSlot = slot
+            hiddenBattleCount += 1
+        end
+    end
+end
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        local ok, err = pcall(hideVisibleBattles)
+        if not ok then
+            hideBattleOption:SetValue(false)
+            warn("[CC Auto Hide Battle] " .. tostring(err))
+        end
+        task.wait(0.2)
+    end
+end)
 main:AddButton({Title = "Unload script", Callback = stop})
 main:AddParagraph({
     Title = "Supported content",
@@ -462,6 +507,7 @@ control.OnInvoke = function(action, arg)
     setthreadidentity(8)
     if action == "status" then return status() end
     if action == "esp_status" then return espState end
+    if action == "hide_battle" then hideBattleOption:SetValue(arg == true); return true end
     if action == "configure_esp" and type(arg) == "table" then
         if arg.enabled ~= nil then giftEnabledOption:SetValue(arg.enabled == true) end
         if type(arg.types) == "table" then giftTypeOption:SetValue(arg.types) end

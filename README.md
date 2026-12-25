@@ -7,6 +7,7 @@ Open `multi-boss-fluent.luau` in your executor and execute it after the game fin
 - **Boss / Border:** select world bosses and their borders.
 - **Event Bosses:** select Yandere Elf, Serial Killer Elf, and Police Chief Elf, with separate borders. Go to Santa's Factory; optional auto walk moves between nearby Elves.
 - **Controls → Auto Boss:** start or stop the selected rotation.
+- **Controls → Auto hide battle:** hide battle views while fights continue; turn it off to show the last automatically hidden active battle.
 - **Gift ESP:** filter collectible gift types, with distance labels and tracers.
 - **Settings:** theme, transparency, menu shortcut, and account-specific configs.
 - Settings save automatically after changes. Auto Boss always starts off.
