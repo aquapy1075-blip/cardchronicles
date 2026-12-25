@@ -119,8 +119,10 @@ local function status()
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
         antiAfkStatus = antiAfkStatus, antiAfkBlockedRejoins = antiAfkBlockedRejoins,
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
-            claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue},
-        weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note},
+            claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue,
+            weathers = table.clone(expedition.weathers), slots = expedition.slots, syncAge = expedition.syncedAt and os.clock() - expedition.syncedAt},
+        weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note,
+            weathers = table.clone(weatherTools.notify), sort = weatherTools.sort},
         krampus = {enabled = krampusRow.selected, note = krampusRow.note,
             retryIn = math.max(0, math.ceil(krampusRow.nextAt - os.clock())),
             bars = factoryState and factoryState.bars, parts = factoryState and factoryState.parts}}
@@ -625,7 +627,13 @@ do
             table.insert(lines, name .. " | " .. (if row.tier then "Tier " .. row.tier else "Special / unranked") .. "\n" .. buffText(row))
         end
         details:SetDesc(table.concat(lines, "\n"))
-        for _, drop in ipairs(weatherTools.dropdowns) do drop:SetValues(names) end
+        for _, drop in ipairs(weatherTools.dropdowns) do
+            -- Fluent rebuilds dropdown widgets when sorting or learning a new buff.
+            -- Keep an independent copy and reapply it after rebuilding the list.
+            local selected = table.clone(drop.Value)
+            drop:SetValues(table.clone(names))
+            drop:SetValue(selected)
+        end
     end
     local sortOption = weatherTab:AddDropdown("CCWeatherSort", {Title = "Sort weather by", Values = {"Rarity tier", "Luck multiplier", "Luck bonus", "Border bonus"}, Default = 1})
     sortOption:OnChanged(function(value) weatherTools.sort = value; refresh() end)
@@ -788,6 +796,8 @@ do
     local function getState()
         local state = packets.ExpeditionGetState:Fire()
         assert(type(state) == "table" and type(state.active) == "table", "Could not read expedition state")
+        expedition.state = state
+        expedition.syncedAt = os.clock()
         return state
     end
     local function processQueue(state)
@@ -799,34 +809,44 @@ do
                 elseif run.tier == q.tier then replacement = run end
             end
             if original then
+                if original.ready ~= true then expedition.note = "Running; server has not marked this expedition ready"; return end
+                if q.claimAccepted then expedition.note = "Claim accepted; awaiting server confirmation"; return end
                 -- Re-check weather immediately before every claim, including retries.
                 if not weatherAllowed() then expedition.note = "Completed; waiting for selected weather"; return end
+                expedition.note = "Sending claim request for slot " .. q.slot
                 local result = packets.ExpeditionClaim:Fire({slot = q.slot, redeploy = false})
                 if not alive then return end
                 if type(result) ~= "table" or not result.ok then
                     expedition.note = "Claim retry: " .. tostring(type(result) == "table" and result.reason or "no response")
                     return
                 end
-                expedition.claimed += 1
-                expedition.note = "Claimed; preparing original team"
+                q.claimAccepted = true
+                saveQueue()
+                expedition.note = "Claim accepted; awaiting server confirmation"
                 -- A lost response is reconciled against fresh server state on the next pass.
                 return
             elseif replacement then
                 if sameCards(replacement.cards, q.cards) then
                     expedition.queue[key] = nil
                     saveQueue()
+                    if q.claimAccepted and not q.claimCounted then expedition.claimed += 1 end
+                    expedition.restarted += 1
                     expedition.note = "Repeat confirmed: " .. q.tier
                 else
                     expedition.note = "Repeat paused: this tier already has another team"
                     return
                 end
             else
+                if q.claimAccepted and not q.claimCounted then
+                    q.claimCounted = true
+                    saveQueue()
+                    expedition.claimed += 1
+                end
                 -- Weather gates claiming only; a confirmed/missing claimed run may restart in any weather.
                 expedition.note = "Repeating " .. q.tier .. " with original cards"
                 local result = packets.ExpeditionStart:Fire({tier = q.tier, cards = q.cards})
                 if not alive then return end
                 if type(result) == "table" and result.ok then
-                    expedition.restarted += 1
                     expedition.note = "Repeat sent; confirming server state"
                 else
                     expedition.note = "Repeat retry: " .. tostring(type(result) == "table" and result.reason or "no response")
@@ -863,8 +883,24 @@ do
     local function render()
         setthreadidentity(8)
         expedition.weather = weatherClient.GetActiveWeatherKey() or "Clear"
+        local lines = {}
+        local age = expedition.syncedAt and math.max(0, os.clock() - expedition.syncedAt) or nil
+        expedition.slots = {}
+        for _, run in ipairs(expedition.state and expedition.state.active or {}) do
+            local seconds = math.max(0, math.ceil((tonumber(run.remaining) or 0) - (age or 0)))
+            local timer = string.format("%02d:%02d:%02d", math.floor(seconds / 3600), math.floor(seconds / 60) % 60, seconds % 60)
+            local state = if run.ready == true then
+                (if not expedition.enabled then "Ready (auto OFF)" else if weatherAllowed() then "Ready (server confirmed)" else "Ready; waiting for selected weather")
+                else if seconds <= 0 then "Waiting for server ready confirmation" else "Running"
+            if age and age > 45 then state = "Stale server data; refreshing" end
+            table.insert(lines, "Slot " .. run.slot .. " | " .. tostring(run.name or run.tier) .. "\n" .. timer .. " | " .. state)
+            table.insert(expedition.slots, {slot = run.slot, name = run.name or run.tier, remaining = seconds, ready = run.ready == true, status = state})
+        end
+        if not age then table.insert(lines, "Waiting for first server sync")
+        elseif #lines == 0 then table.insert(lines, "No active expeditions") end
         summary:SetDesc("Weather: " .. tostring(expedition.weather) .. "\n" .. (if expedition.enabled then expedition.note else "Off")
-            .. "\nClaimed: " .. expedition.claimed .. " | Repeated: " .. expedition.restarted)
+            .. "\nConfirmed claims: " .. expedition.claimed .. " | Confirmed repeats: " .. expedition.restarted
+            .. "\n" .. table.concat(lines, "\n") .. (if age then "\nServer sync: " .. math.floor(age) .. "s ago" else ""))
     end
     toggle:OnChanged(function(value) expedition.enabled = value == true end)
     weatherToggle:OnChanged(function(value) expedition.weatherOnly = value == true end)
@@ -880,9 +916,17 @@ do
             if expedition.enabled then
                 local ok, err = pcall(step)
                 if not ok then expedition.note = "Retry in 10s: " .. tostring(err) end
+            elseif not expedition.syncedAt or os.clock() - expedition.syncedAt >= 30 then
+                local ok, err = pcall(getState)
+                if not ok then expedition.note = "Sync failed: " .. tostring(err) end
             end
-            if alive and not Fluent.Unloaded then render() end
             task.wait(10)
+        end
+    end)
+    task.spawn(function()
+        while alive and not Fluent.Unloaded do
+            render()
+            task.wait(1)
         end
     end)
 end
@@ -923,27 +967,53 @@ antiAfkSummary = settingsTab:AddParagraph({Title = "Anti-AFK status", Content = 
 renderAntiAfkStatus()
 settingsTab:AddParagraph({
     Title = "Account-specific configs",
-    Content = "Saves boss selections, borders, Gift ESP filters, theme and menu key for this account.\nAuto Boss is excluded and always starts OFF.\nSet a saved config as autoload to restore it on the next execution."
+    Content = "Saves Auto Boss ON/OFF, boss selections, borders, weather filters, Gift ESP, theme and menu key for this account.\nThe latest auto-saved config restores on execution, including Auto Boss."
 })
 local saveManager
 local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Fluent)
-    saveManager:SetIgnoreIndexes({"CCMultiEnabled"})
+    -- Upstream Load schedules every option with task.spawn, allowing sort/list rebuilds
+    -- to race multi-select restores. Load in deterministic passes and start Auto Boss last.
+    function saveManager:Load(name)
+        if not name then return false, "no config file is selected" end
+        local path = self.Folder .. "/settings/" .. name .. ".json"
+        if not isfile(path) then return false, "invalid file" end
+        local ok, decoded = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(readfile(path))
+        end)
+        if not ok or type(decoded) ~= "table" or type(decoded.objects) ~= "table" then return false, "decode error" end
+        local function priority(option)
+            if option.idx == "CCMultiEnabled" then return 4 end
+            if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" then return 3 end
+            if option.idx == "CCWeatherSort" then return 1 end
+            return 2
+        end
+        for pass = 1, 4 do
+            for _, option in ipairs(decoded.objects) do
+                local parser = self.Parser[option.type]
+                if priority(option) == pass and parser and not self.Ignore[option.idx] then
+                    local loaded, err = pcall(parser.Load, option.idx, option)
+                    if not loaded then return false, "Could not load " .. tostring(option.idx) .. ": " .. tostring(err) end
+                end
+            end
+        end
+        return true
+    end
     saveManager:SetFolder("CardChronicles/MultiBoss/" .. tostring(player.UserId))
     saveManager:BuildConfigSection(settingsTab)
-    saveManager:LoadAutoloadConfig()
     if isfile(saveManager.Folder .. "/settings/__autosave.json") then
         local loaded, loadError = saveManager:Load("__autosave")
         assert(loaded, tostring(loadError))
+    else
+        saveManager:LoadAutoloadConfig()
     end
 end)
 if not configOK then
     settingsTab:AddParagraph({Title = "Config unavailable", Content = tostring(configError)})
 end
-master:SetValue(false)
 
--- Save only when user settings change; cooldowns and Auto Boss are excluded.
+-- Save only when user settings change, including the Auto Boss toggle; cooldowns are excluded.
 local autoSaveStatus = settingsTab:AddParagraph({
     Title = "Auto save", Content = "Settings save automatically after changes and restore on next execution."
 })
@@ -960,7 +1030,7 @@ local function configSnapshot()
     local parts = {}
     for optionIndex, option in pairs(Fluent.Options) do
         local index = tostring(optionIndex)
-        if index == "MenuKeybind" or (index:sub(1, 2) == "CC" and index ~= "CCMultiEnabled") then
+        if index == "MenuKeybind" or index:sub(1, 2) == "CC" then
             table.insert(parts, index .. "=" .. stable(option.Value) .. ":" .. tostring(option.Mode))
         end
     end
