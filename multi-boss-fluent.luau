@@ -24,7 +24,7 @@ if oldControl then oldControl:Destroy() end
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
 local window = Fluent:CreateWindow({
-    Title = "Card Chronicles", SubTitle = "Multi Boss",
+    Title = "Card Chronicles", SubTitle = "Multi Boss | Smart v2",
     TabWidth = 130, Size = UDim2.fromOffset(540, 420),
     Acrylic = false, Theme = "Dark", MinimizeKey = Enum.KeyCode.RightControl
 })
@@ -63,7 +63,7 @@ local krampusRow = {folder = "Event_Krampus", name = "Krampus's Disciple", kramp
     selected = false, nextAt = 0, note = "Off", preparing = false,
     walkTarget = "", moveStartedAt = 0, startedAt = 0, killsBefore = 0, sawFighting = false}
 local sealed: any = {selected = false, smart = true, manualBorder = "Base", data = nil,
-    histories = {}, cooldownUntil = 0, nextAt = 0, note = "Off", nativeCleared = false, needsSync = false}
+    histories = {}, cooldownUntil = 0, challengeCooldownUntil = 0, nextAt = 0, note = "Off", nativeCleared = false, needsSync = false}
 local sealedSummary
 local krampusSummary
 local cursor, lastAttempt, lastFinished = 0, -100, -100
@@ -98,9 +98,10 @@ local function status()
     end
     return {enabled = enabled, pending = pending and pending.folder,
         message = message, wins = wins, losses = losses, bosses = list,
-        sealed = {enabled = sealed.selected, smart = sealed.smart, note = sealed.note,
+        sealed = {enabled = sealed.selected, smart = sealed.smart, note = sealed.note, mode = sealed.mode,
             boss = sealed.data and sealed.data.displayName,
             cooldown = math.max(0, math.ceil(sealed.cooldownUntil - os.clock())),
+            challengeCooldown = math.max(0, math.ceil(sealed.challengeCooldownUntil - os.clock())),
             progress = sealed.data and sealed.data.progress,
             history = sealed.data and sealed.histories[tostring(sealed.data.baseCardId)]},
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
@@ -177,7 +178,7 @@ main:AddParagraph({
 
 sealedTab:AddParagraph({
     Title = "Priority Sealed Trial",
-    Content = "Sealed Boss takes priority over world and hidden bosses when ready. Uses the same Auto Boss master toggle.\nSmart: try Challenge twice; after two losses, farm the current border. Newly unlocked borders get normal fights first.\nAfter two normal losses at a border, farm the previous border. Reset history to retry after improving your team."
+    Content = "Sealed Boss takes priority over world and hidden bosses when ready. Uses the same Auto Boss master toggle.\nSmart: always start with Challenge, including newly unlocked borders. After two Challenge losses, farm that border normally.\nAfter two normal losses at a border, farm the previous border. Reset history to retry after improving your team."
 })
 local sealedOption = sealedTab:AddToggle("CCAutoSealed", {Title = "Auto Sealed Boss", Default = false})
 sealedOption:OnChanged(function(value)
@@ -656,16 +657,12 @@ end
 local function sealedChoose(history, unlocks, challengeCleared, smart, manualBorder)
     local highest = sealedHighest(unlocks)
     local previousHighest = tonumber(history.lastHighest) or 0
-    if previousHighest > 0 and highest > previousHighest then
-        for index = previousHighest + 1, highest do history.probe[borders[index]] = true end
-    end
     history.lastHighest = math.max(previousHighest, highest)
     local index = if smart then math.min(highest, tonumber(history.ceiling) or 6)
         else math.min(table.find(borders, manualBorder) or 1, highest)
     index = math.max(1, index)
     local border = borders[index]
     local challenge = smart and index == highest and index < #borders
-        and not history.probe[border]
         and (history.challengeLosses[border] or 0) < 2
         and challengeCleared[border] ~= true and history.challengeWon[border] ~= true
     return {border = border, index = index, challenge = challenge == true}
@@ -683,6 +680,9 @@ local function sealedApplyOutcome(history, action, won)
             history.ceiling = math.min(tonumber(history.ceiling) or 6, action.index - 1)
         end
     end
+end
+local function sealedActionReady(action, farmUntil, challengeUntil, now)
+    return now >= (if action.challenge then challengeUntil else farmUntil)
 end
 -- END SEALED SMART POLICY
 
@@ -718,13 +718,30 @@ local function applySealedData(data, fresh)
     local baseId = tonumber(data.baseCardId)
     local changed = not sealed.data or sealed.data.baseCardId ~= baseId
     if changed then
-        sealed.cooldownUntil, sealed.nextAt = 0, 0
+        sealed.cooldownUntil, sealed.challengeCooldownUntil, sealed.nextAt = 0, 0, 0
         sealed.nativeCleared = false
     end
+    local incoming = if type(data.progress) == "table" then data.progress else {}
+    local progress = {
+        clears = type(incoming.clears) == "table" and table.clone(incoming.clears) or {},
+        challengeCleared = type(incoming.challengeCleared) == "table" and table.clone(incoming.challengeCleared) or {},
+        highestBorder = incoming.highestBorder or "Base", clearsRequired = tonumber(incoming.clearsRequired) or 10
+    }
+    local unlocks = type(data.borderUnlocks) == "table" and table.clone(data.borderUnlocks) or {Base = true}
+    if not changed then
+        local previous = sealed.data.progress
+        for _, border in ipairs(borders) do
+            progress.clears[border] = math.max(tonumber(progress.clears[border]) or 0,
+                tonumber((previous.clears or {})[border]) or 0)
+            progress.challengeCleared[border] = progress.challengeCleared[border] == true
+                or (previous.challengeCleared or {})[border] == true
+            unlocks[border] = unlocks[border] == true or sealed.data.borderUnlocks[border] == true
+        end
+    end
+    progress.highestBorder = borders[sealedHighest(unlocks)]
     sealed.data = {
         baseCardId = baseId, displayName = data.displayName or sealedConfig.displayNameForBaseId(baseId),
-        borderUnlocks = type(data.borderUnlocks) == "table" and table.clone(data.borderUnlocks) or {Base = true},
-        progress = type(data.progress) == "table" and data.progress or {clears = {}, challengeCleared = {}}
+        borderUnlocks = unlocks, progress = progress
     }
     if fresh or (type(data.progress) == "table" and type(data.progress.highestBorder) == "string") then
         sealed.needsSync = false
@@ -775,14 +792,20 @@ local function renderSealedStatus()
         local action = sealedChoose(history, data.borderUnlocks, progress.challengeCleared or {},
             sealed.smart, sealed.manualBorder)
         local border = action.border
+        sealed.mode = if action.challenge then "Challenge" else "Manual farm"
         text = data.displayName .. " | " .. border .. " | "
-            .. (if sealed.smart then "Smart" else "Manual") .. "\n" .. sealed.note
+            .. (if sealed.smart then "Smart: " .. sealed.mode else "Manual farm") .. "\n" .. sealed.note
         text ..= string.format("\nClears: %d/10 | Challenge losses: %d/2 | Border losses: %d/2",
             (progress.clears or {})[border] or 0, history.challengeLosses[border] or 0,
             history.borderLosses[border] or 0)
         text ..= "\nSmart farm limit: " .. borders[math.clamp(history.ceiling or 6, 1, 6)]
         if sealed.cooldownUntil > os.clock() then
-            text ..= "\nCooldown: " .. formatTime(sealed.cooldownUntil - os.clock())
+            text ..= "\nFarm cooldown: " .. formatTime(sealed.cooldownUntil - os.clock())
+        end
+        if action.challenge then
+            text ..= if sealed.challengeCooldownUntil > os.clock() then
+                "\nServer Challenge cooldown: " .. formatTime(sealed.challengeCooldownUntil - os.clock())
+                else "\nChallenge ready: farm cooldown does not apply"
         end
     end
     if sealedSummary.LastSummary ~= text then
@@ -792,7 +815,7 @@ local function renderSealedStatus()
 end
 local function trySealed()
     if not sealed.selected then return false end
-    if os.clock() < sealed.cooldownUntil or os.clock() < sealed.nextAt then return false end
+    if os.clock() < sealed.nextAt then return false end
     local activeId = sealedConfig.pickBaseCardIdForHour(sealedConfig.globalHourId())
     if not sealed.data or sealed.data.baseCardId ~= activeId then
         pcall(readNativeSealedData)
@@ -811,13 +834,18 @@ local function trySealed()
     local action = sealedChoose(history, data.borderUnlocks, data.progress.challengeCleared or {},
         sealed.smart, sealed.manualBorder)
     if sealed.needsSync then action.challenge = false end
+    if not sealedActionReady(action, sealed.cooldownUntil, sealed.challengeCooldownUntil, os.clock()) then
+        sealed.note = if action.challenge then "Server Challenge cooldown" else "Farm cooldown (Challenge limit reached or already cleared)"
+        return false
+    end
     if not sealed.nativeCleared then
         if packets.UnsealedAutoSelectionClear then packets.UnsealedAutoSelectionClear:Fire() end
         sealed.nativeCleared = true
     end
     local fight = {sealed = true, folder = "SealedTrial", name = data.displayName,
         baseCardId = data.baseCardId, border = action.border, challenge = action.challenge,
-        index = action.index, smart = sealed.smart, startedAt = os.clock()}
+        index = action.index, smart = sealed.smart, startedAt = os.clock(),
+        clearsAtStart = tonumber((data.progress.clears or {})[action.border]) or 0}
     pending = fight
     lastAttempt = os.clock()
     sealed.note = "Starting " .. action.border .. (if action.challenge then " Challenge" else " farm")
@@ -836,12 +864,26 @@ local function trySealed()
     sealed.note = reason
     sealed.nextAt = os.clock() + 5
     if reason == "cooldown" then
-        sealed.cooldownUntil = os.clock() + math.max(1, tonumber(response.secondsLeft) or 5)
+        local untilTime = os.clock() + math.max(1, tonumber(response.secondsLeft) or 5)
+        if action.challenge then sealed.challengeCooldownUntil = untilTime else sealed.cooldownUntil = untilTime end
     elseif reason == "whitebeard" or reason == "locked" then
         sealed.nextAt = os.clock() + 30
     end
     pcall(readNativeSealedData)
     return false
+end
+local function recordConfirmedSealedWin(fight, history)
+    local data = if sealed.data and sealed.data.baseCardId == fight.baseCardId then sealed.data else history.snapshot
+    if not data then return end
+    local progress = data.progress
+    progress.clears[fight.border] = math.max(tonumber(progress.clears[fight.border]) or 0, fight.clearsAtStart + 1)
+    if fight.challenge then progress.challengeCleared[fight.border] = true end
+    if progress.challengeCleared[fight.border] == true
+        or progress.clears[fight.border] >= (tonumber(progress.clearsRequired) or 10) then
+        data.borderUnlocks[borders[math.min(#borders, fight.index + 1)]] = true
+    end
+    progress.highestBorder = borders[sealedHighest(data.borderUnlocks)]
+    history.snapshot = data
 end
 table.insert(connections, packets.UnsealedTrialFightResult.OnClientEvent:Connect(function(result)
     setthreadidentity(8)
@@ -857,6 +899,7 @@ table.insert(connections, packets.UnsealedTrialFightResult.OnClientEvent:Connect
         return
     end
     local history = sealedActiveHistory(fight.baseCardId)
+    if result.won then recordConfirmedSealedWin(fight, history) end
     if fight.smart then sealedApplyOutcome(history, fight, result.won) end
     sealedHistoryDirty = true
     if result.won then wins += 1 else losses += 1 end
