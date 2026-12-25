@@ -6,6 +6,8 @@ Open `multi-boss-fluent.luau` in your executor and execute it after the game fin
 
 - **Boss / Border:** select world bosses and their borders.
 - **Event Bosses:** select Yandere Elf, Serial Killer Elf, and Police Chief Elf, with separate borders. Go to Santa's Factory; optional auto walk moves between nearby Elves.
+- **Event Bosses → Auto summon + fight Krampus:** with Auto Boss enabled, prioritize filling the furnace and summoning once the furnace and bag contain 5 of each material. Uses normal materials, preserves wildcard parts, and resumes selected Elf farming after the battle. Auto walk reaches the tubes and furnace when you are nearby. Starts disabled until selected.
+- Furnace movement follows an outer route around the central tanks before approaching a tube or the summon point.
 - **Controls → Auto Boss:** start or stop the selected rotation.
 - **Controls → Auto hide battle:** hide battle views and the event boss menu while fights continue; turn it off to show the last automatically hidden active battle and allow opening the event boss menu.
 - **Gift ESP:** filter collectible gift types, with distance labels and tracers.
