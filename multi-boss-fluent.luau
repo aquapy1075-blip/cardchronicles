@@ -11,6 +11,7 @@ local notifications = importModule(modules.NotificationUI)
 local nativeBoss = importModule(modules.BossUI)
 local rewards = importModule(modules.RewardRevealUI_client)
 local fightRenderer = importModule(modules.FightRenderer)
+local nativeEventBoss = importModule(modules.SaveChristmasFactory2_client)
 local factoryConfig = importModule(RS.Shared.SaveChristmasConfig).FACTORY
 local old = player:FindFirstChild("_CCMultiBossStop")
 if old then
@@ -110,7 +111,7 @@ main:AddParagraph({
 local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
 
 local hideBattleOption = main:AddToggle("CCAutoHideBattle", {
-    Title = "Auto hide battle", Description = "Hide the battle view while fights continue in the background.",
+    Title = "Auto hide battle", Description = "Hide battle views and the event boss menu while fights continue.",
     Default = true
 })
 local function restoreHiddenBattle()
@@ -130,6 +131,7 @@ table.insert(cleanupTasks, restoreHiddenBattle)
 local function hideVisibleBattles()
     setthreadidentity(8)
     if not autoHideBattle then return end
+    if nativeEventBoss.IsOpen() then nativeEventBoss.Close() end
     -- The renderer supports two battle slots. Use its Hide action so fights keep running.
     for _ = 1, 2 do
         local slot = fightRenderer.GetFullscreenSlot()
