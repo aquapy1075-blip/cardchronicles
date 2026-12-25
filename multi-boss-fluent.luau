@@ -52,6 +52,10 @@ local autoHideBattle = true
 local antiAfk = true
 local antiAfkPulses = 0
 local antiAfkWarned = false
+local antiAfkBlockedRejoins = 0
+local antiAfkBusy = false
+local antiAfkStatus = "Starting"
+local antiAfkSummary
 local lastAutoHiddenSlot = nil
 local hiddenBattleCount = 0
 local pending = nil
@@ -109,6 +113,7 @@ local function status()
             history = sealed.data and sealed.histories[tostring(sealed.data.baseCardId)]},
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
+        antiAfkStatus = antiAfkStatus, antiAfkBlockedRejoins = antiAfkBlockedRejoins,
         krampus = {enabled = krampusRow.selected, note = krampusRow.note,
             retryIn = math.max(0, math.ceil(krampusRow.nextAt - os.clock())),
             bars = factoryState and factoryState.bars, parts = factoryState and factoryState.parts}}
@@ -126,21 +131,71 @@ local function stop()
     if not Fluent.Unloaded then Fluent:Destroy() end
 end
 table.insert(connections, stopEvent.Event:Connect(stop))
--- One idle listener per script run; stop/re-execute disconnects it with the other listeners.
-table.insert(connections, player.Idled:Connect(function()
-    if not alive or Fluent.Unloaded or not antiAfk then return end
+-- GameClient requests an AFK rejoin after 1080 seconds via both Idled and Heartbeat.
+-- Override this packet instance only, leaving its shared metatable and other teleports alone.
+local afkPacket: any = packets.AFKTP
+local originalAfkFire = if type(afkPacket) == "table" then rawget(afkPacket, "Fire") else nil
+local afkGuard
+local function updateAntiAfkGuard()
+    if type(afkPacket) ~= "table" then return end
+    if antiAfk then
+        rawset(afkPacket, "Fire", afkGuard)
+    elseif rawget(afkPacket, "Fire") == afkGuard then
+        rawset(afkPacket, "Fire", originalAfkFire)
+    end
+end
+afkGuard = function()
+    antiAfkBlockedRejoins += 1
+end
+local function renderAntiAfkStatus()
+    if not antiAfkSummary or Fluent.Unloaded then return end
+    setthreadidentity(8)
+    antiAfkSummary:SetDesc((if antiAfk then antiAfkStatus else "Off")
+        .. "\nInput pulses: " .. antiAfkPulses .. " | AFK rejoins blocked: " .. antiAfkBlockedRejoins)
+end
+local function pulseAntiAfk()
+    if not alive or Fluent.Unloaded or not antiAfk or antiAfkBusy then return end
+    antiAfkBusy = true
     local ok, err = pcall(function()
-        local virtualUser = game:GetService("VirtualUser")
-        virtualUser:CaptureController()
-        virtualUser:ClickButton2(Vector2.zero)
+        setthreadidentity(8)
+        updateAntiAfkGuard()
+        if type(isrbxactive) == "function" and isrbxactive() and type(mousemoverel) == "function" then
+            mousemoverel(1, 0)
+            mousemoverel(-1, 0)
+            antiAfkStatus = "Native input sent; AFK rejoin guard active"
+        else
+            local virtualUser = game:GetService("VirtualUser")
+            virtualUser:CaptureController()
+            virtualUser:Button2Down(Vector2.zero, workspace.CurrentCamera.CFrame)
+            task.wait(0.1)
+            virtualUser:Button2Up(Vector2.zero, workspace.CurrentCamera.CFrame)
+            antiAfkStatus = "Background input attempted; AFK rejoin guard active"
+        end
     end)
+    antiAfkBusy = false
     if ok then
         antiAfkPulses += 1
-    elseif not antiAfkWarned then
-        antiAfkWarned = true
-        warn("[CC Anti-AFK] Input failed: " .. tostring(err))
+    else
+        antiAfkStatus = "Input failed; " .. tostring(err)
+        if not antiAfkWarned then
+            antiAfkWarned = true
+            warn("[CC Anti-AFK] " .. antiAfkStatus)
+        end
     end
-end))
+    renderAntiAfkStatus()
+end
+table.insert(cleanupTasks, function()
+    if type(afkPacket) == "table" and rawget(afkPacket, "Fire") == afkGuard then
+        rawset(afkPacket, "Fire", originalAfkFire)
+    end
+end)
+table.insert(connections, player.Idled:Connect(pulseAntiAfk))
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        pulseAntiAfk()
+        task.wait(60)
+    end
+end)
 main:AddParagraph({
     Title = "Boss rotation",
     Content = "1. Select bosses in Boss / Border, Sealed Boss or Event Bosses.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Current battles finish first.\nDefault menu key: Right Ctrl. Change it in Settings."
@@ -529,13 +584,17 @@ menuKey:OnChanged(function()
     bindingLabel:SetDesc("Current key: " .. tostring(menuKey.Value))
 end)
 local antiAfkOption = settingsTab:AddToggle("CCAntiAFK", {
-    Title = "Anti-AFK", Description = "Send an idle input to prevent inactivity disconnects. Works while Auto Boss is off.",
+    Title = "Anti-AFK", Description = "Block the game's AFK rejoin and send input every 60 seconds. Works while Auto Boss is off.",
     Default = true
 })
 antiAfkOption:OnChanged(function(value)
     antiAfk = value == true
     antiAfkWarned = false
+    updateAntiAfkGuard()
+    renderAntiAfkStatus()
 end)
+antiAfkSummary = settingsTab:AddParagraph({Title = "Anti-AFK status", Content = "Starting"})
+renderAntiAfkStatus()
 settingsTab:AddParagraph({
     Title = "Account-specific configs",
     Content = "Saves boss selections, borders, Gift ESP filters, theme and menu key for this account.\nAuto Boss is excluded and always starts OFF.\nSet a saved config as autoload to restore it on the next execution."
