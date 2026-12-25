@@ -1,0 +1,21 @@
+# Card Chronicles scripts
+
+## Multi Boss + Gift ESP
+
+Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
+
+- **Boss / Border:** select world bosses and their borders.
+- **Event Bosses:** select Yandere Elf, Serial Killer Elf, and Police Chief Elf, with separate borders. Go to Santa's Factory; optional auto walk moves between nearby Elves.
+- **Controls → Auto Boss:** start or stop the selected rotation.
+- **Gift ESP:** filter collectible gift types, with distance labels and tracers.
+- **Settings:** theme, transparency, menu shortcut, and account-specific configs.
+- Settings save automatically after changes. Auto Boss always starts off.
+- Default menu shortcut: **Right Ctrl**.
+
+The event fight interval defaults to 0.6 seconds and can be adjusted in Event Bosses. Server cooldowns, unlocks, proximity requirements, and battle slots still apply.
+
+## Standalone Gift ESP
+
+`christmas-gift-esp.luau` is the separate Gift ESP script. Use the integrated version above when running Multi Boss.
+
+The integrated script loads Fluent and its SaveManager from the upstream GitHub repository at runtime.

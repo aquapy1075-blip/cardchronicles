@@ -1,0 +1,736 @@
+-- Card Chronicles multi-boss rotation | Fluent | standalone Execute
+assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local player = Players.LocalPlayer
+local modules = player.PlayerScripts:WaitForChild("Modules", 15)
+assert(modules, "Game still loading; execute again after loading.")
+local importModule: any = require
+local packets = importModule(RS.Shared.PacketDefine)
+local notifications = importModule(modules.NotificationUI)
+local nativeBoss = importModule(modules.BossUI)
+local rewards = importModule(modules.RewardRevealUI_client)
+local factoryConfig = importModule(RS.Shared.SaveChristmasConfig).FACTORY
+local old = player:FindFirstChild("_CCMultiBossStop")
+if old then
+    if old:IsA("BindableEvent") then old:Fire() end
+    old:Destroy()
+end
+local oldControl = player:FindFirstChild("_CCMultiBossControl")
+if oldControl then oldControl:Destroy() end
+
+local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+local window = Fluent:CreateWindow({
+    Title = "Card Chronicles", SubTitle = "Multi Boss",
+    TabWidth = 130, Size = UDim2.fromOffset(540, 420),
+    Acrylic = false, Theme = "Dark", MinimizeKey = Enum.KeyCode.RightControl
+})
+local main = window:AddTab({Title = "Controls", Icon = "play"})
+local bossesTab = window:AddTab({Title = "Boss / Border", Icon = "swords"})
+local eventTab = window:AddTab({Title = "Event Bosses", Icon = "snowflake"})
+local logTab = window:AddTab({Title = "Status", Icon = "list"})
+local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
+local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
+local rows = {
+    {folder = "Meliodas", name = "Demon Prince"},
+    {folder = "Whitebeard", name = "Strongest Man"},
+    {folder = "Zeref", name = "Black Wizard"},
+    {folder = "Geto", name = "Teenage Sorcerer"},
+    {folder = "Aizen", name = "Chairzen"},
+    {folder = "GuyCrimson", name = "Primordial Demon"},
+    {folder = "Event_aura", name = "Yandere Elf", elf = "aura", part = "Toy Gears"},
+    {folder = "Event_mare", name = "Serial Killer Elf", elf = "mare", part = "Ribbon Spools"},
+    {folder = "Event_elfking", name = "Police Chief Elf", elf = "elfking", part = "Royal Seals"}
+}
+local borders = {"Base", "Gold", "Magmatic", "Abyssal", "Mystic", "Chronicle"}
+local alive, enabled = true, false
+local pending = nil
+local movingRow = nil
+local autoWalk = true
+local eventInterval = 0.6
+local finishDelay = 4
+local factoryState = nil
+local lastFactoryPull = -100
+local factoryPush = nil
+local cursor, lastAttempt, lastFinished = 0, -100, -100
+local message = "Ready. Select bosses and their borders before enabling Auto Boss."
+local connections = {}
+local cleanupTasks = {}
+local optionsByFolder = {}
+local wins, losses = 0, 0
+local stopEvent = Instance.new("BindableEvent")
+stopEvent.Name = "_CCMultiBossStop"
+stopEvent.Parent = player
+local control = Instance.new("BindableFunction")
+control.Name = "_CCMultiBossControl"
+control.Parent = player
+local logParagraph = logTab:AddParagraph({Title = "Status", Content = message})
+
+local function setMessage(value)
+    setthreadidentity(8)
+    message = value
+
+end
+local function status()
+    local list = {}
+    for _, row in ipairs(rows) do
+        table.insert(list, {
+            folder = row.folder, boss = row.name, selected = row.selected,
+            border = row.border, cooldownKnown = row.cooldownKnown,
+            cooldown = row.cooldownKnown and math.max(0, math.ceil(row.cooldownUntil - os.clock())) or nil,
+            retryIn = math.max(0, math.ceil(row.nextAt - os.clock())),
+            note = row.note
+        })
+    end
+    return {enabled = enabled, pending = pending and pending.folder,
+        message = message, wins = wins, losses = losses, bosses = list}
+end
+local function stop()
+    setthreadidentity(8)
+    if not alive then return end
+    alive, enabled = false, false
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+    table.clear(connections)
+    for _, cleanup in ipairs(cleanupTasks) do pcall(cleanup) end
+    table.clear(cleanupTasks)
+    if control.Parent then control:Destroy() end
+    if stopEvent.Parent then stopEvent:Destroy() end
+    if not Fluent.Unloaded then Fluent:Destroy() end
+end
+table.insert(connections, stopEvent.Event:Connect(stop))
+main:AddParagraph({
+    Title = "Boss rotation",
+    Content = "1. Select bosses and borders in Boss / Border or Event Bosses.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Current battles finish first.\nDefault menu key: Right Ctrl. Change it in Settings."
+})
+local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
+
+main:AddButton({Title = "Stop Auto Boss", Callback = function() master:SetValue(false) end})
+main:AddButton({Title = "Unload script", Callback = stop})
+main:AddParagraph({
+    Title = "Supported content",
+    Content = "Six world bosses and three Christmas material Elves. Does not include raids or Krampus.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown skip tickets are never used."
+})
+eventTab:AddParagraph({
+    Title = "Christmas materials",
+    Content = "Select any of the three Elves and a border, then enable Auto Boss in Controls.\nWalk to Santa's Factory first. Auto walk moves between nearby Elves.\nThe server requires you to stand near each Elf before starting its fight."
+})
+local eventSpeedOption = eventTab:AddSlider("CCEventInterval", {
+    Title = "Event fight interval (seconds)", Description = "Delay after an event fight. Server limits still apply.",
+    Default = 0.6, Min = 0.3, Max = 5, Rounding = 1
+})
+eventSpeedOption:OnChanged(function(value) eventInterval = value end)
+local walkOption = eventTab:AddToggle("CCEventWalk", {Title = "Auto walk to event bosses", Default = true})
+local function cancelWalk()
+    if not movingRow then return end
+    movingRow = nil
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if humanoid and root then humanoid:MoveTo(root.Position) end
+end
+walkOption:OnChanged(function(value)
+    autoWalk = value == true
+    if not autoWalk then cancelWalk() end
+end)
+table.insert(cleanupTasks, cancelWalk)
+master:OnChanged(function(value)
+    setthreadidentity(8)
+    enabled = value == true
+    if enabled then
+        nativeBoss.StopAutoBattle()
+        if packets.BossAutoSelectionClear then packets.BossAutoSelectionClear:Fire() end
+        setMessage("Running the selected boss rotation.")
+    else
+        cancelWalk()
+        setMessage("Stopped. Any battle already started will continue.")
+    end
+end)
+for index, row in ipairs(rows) do
+    row.selected, row.border, row.nextAt, row.note = false, "Base", 0, ""
+    row.cooldownUntil, row.cooldownKnown = 0, false
+    local section = (if row.elf then eventTab else bossesTab):AddSection(row.name)
+    local toggle = section:AddToggle("CCBoss_" .. row.folder, {Title = "Fight " .. row.name, Default = false})
+    toggle:OnChanged(function(value)
+        row.selected = value == true
+        row.nextAt = 0
+    end)
+    local dropdown = section:AddDropdown("CCBorder_" .. row.folder, {
+        Title = "Border", Values = if row.elf then {"Base", "Gold", "Magmatic", "Abyssal"} else borders, Multi = false, Default = 1
+    })
+    dropdown:OnChanged(function(value)
+        row.border = value
+        row.nextAt, row.note = 0, ""
+    end)
+    if row.elf then
+        row.cooldownKnown = true
+        section:AddParagraph({Title = "Material", Content = row.part})
+    end
+    row.cooldownLabel = section:AddParagraph({Title = if row.elf then "Availability" else "Cooldown", Content = if row.elf then "Ready when the event and this border are unlocked." else "Unknown - open this boss in the game or attempt a fight."})
+    optionsByFolder[row.folder] = {toggle = toggle, dropdown = dropdown, index = index}
+end
+local function formatTime(seconds)
+    seconds = math.max(0, math.ceil(seconds))
+    return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+local function renderStatus()
+    setthreadidentity(8)
+    local parts = {message, string.format("Wins: %d | Losses: %d", wins, losses)}
+    for _, row in ipairs(rows) do
+        local cooldown = if row.cooldownKnown then
+            (if row.cooldownUntil > os.clock() then formatTime(row.cooldownUntil - os.clock()) else "Ready")
+            else "Unknown"
+        local detail = (if row.elf then "Availability: " else "Cooldown: ") .. cooldown
+        if movingRow == row then detail ..= " | Walking to boss" end
+        if pending == row then detail ..= " | In battle" end
+        if row.nextAt > os.clock() then
+            detail ..= " | Retry in " .. formatTime(row.nextAt - os.clock())
+        end
+        if row.note ~= "" then detail ..= "\n" .. row.note end
+        if detail ~= row.lastDetail then
+            row.lastDetail = detail
+            row.cooldownLabel:SetDesc(detail)
+        end
+        table.insert(parts, string.format("%s [%s] %s | %s",
+            row.name, row.border, if row.selected then "ON" else "OFF", detail))
+    end
+    local summary = table.concat(parts, "\n")
+    if summary ~= logParagraph.LastSummary then
+        logParagraph.LastSummary = summary
+        logParagraph:SetDesc(summary)
+    end
+end
+
+local function setCooldown(folder, seconds)
+    if type(folder) ~= "string" or tonumber(seconds) == nil then return end
+    for _, row in ipairs(rows) do
+        if row.folder == folder then
+            row.cooldownKnown = true
+            row.cooldownUntil = os.clock() + math.max(0, tonumber(seconds) or 0)
+            return
+        end
+    end
+end
+
+-- Gift ESP: only local collectible models, never static spawn points.
+local giftTypes = {"Paper", "Ribbon", "Gold", "Frost", "Starlight", "Krampus", "Unknown"}
+local selectedGiftTypes = {}
+for _, kind in ipairs(giftTypes) do selectedGiftTypes[kind] = true end
+local giftColors = {
+    Paper = Color3.fromRGB(220, 170, 110), Ribbon = Color3.fromRGB(255, 110, 130),
+    Gold = Color3.fromRGB(255, 210, 55), Frost = Color3.fromRGB(120, 220, 255),
+    Starlight = Color3.fromRGB(190, 150, 255), Krampus = Color3.fromRGB(255, 70, 70),
+    Unknown = Color3.fromRGB(220, 220, 220)
+}
+local giftMarks = {}
+local espEnabled, espTracers, espDistance, espRange = false, true, true, 5000
+local espState = {available = 0, matched = 0, drawn = 0, byType = {}}
+local giftEnabledOption = giftsTab:AddToggle("CCGiftESPEnabled", {Title = "Enable Gift ESP", Default = false})
+giftEnabledOption:OnChanged(function(value) espEnabled = value == true end)
+local giftTypeOption = giftsTab:AddDropdown("CCGiftTypes", {
+    Title = "Gift types", Description = "Select one or more types to display.",
+    Values = giftTypes, Multi = true, Default = {}, AllowNull = true
+})
+giftTypeOption:SetValue(table.clone(selectedGiftTypes))
+giftTypeOption:OnChanged(function(value)
+    selectedGiftTypes = {}
+    for kind, selected in pairs(value) do
+        if selected == true then selectedGiftTypes[kind] = true end
+    end
+end)
+local giftTracerOption = giftsTab:AddToggle("CCGiftTracers", {Title = "Show tracers", Default = true})
+giftTracerOption:OnChanged(function(value) espTracers = value == true end)
+local giftDistanceOption = giftsTab:AddToggle("CCGiftDistance", {Title = "Show distance", Default = true})
+giftDistanceOption:OnChanged(function(value) espDistance = value == true end)
+local giftRangeOption = giftsTab:AddSlider("CCGiftRange", {
+    Title = "Maximum distance (studs)", Default = 5000, Min = 50, Max = 10000, Rounding = 0
+})
+giftRangeOption:OnChanged(function(value) espRange = value end)
+local giftSummary = giftsTab:AddParagraph({Title = "Live gifts", Content = "ESP is off."})
+giftsTab:AddParagraph({
+    Title = "How it works",
+    Content = "Marks your collectible gifts through walls, with edge pointers for off-screen gifts.\nOnly selected gift types are shown. No selection means no markers.\nKrampus is included if a collectible Krampus gift appears.\nDoes not mark gifts in your bag, planted gifts, or empty spawn locations."
+})
+
+local previousGiftESP = player:FindFirstChild("_CCGiftESPStop")
+if previousGiftESP and previousGiftESP:IsA("BindableEvent") then
+    previousGiftESP:Fire()
+    previousGiftESP:Destroy()
+end
+local function removeGiftMark(mark)
+    mark.text:Remove()
+    mark.line:Remove()
+end
+local function clearGiftMarks()
+    for gift, mark in pairs(giftMarks) do
+        removeGiftMark(mark)
+        giftMarks[gift] = nil
+    end
+end
+table.insert(cleanupTasks, clearGiftMarks)
+
+local function giftKind(model)
+    local prompt = model:FindFirstChild("PickUp", true)
+    if not prompt or not prompt:IsA("ProximityPrompt") then return "Unknown" end
+    local name = prompt.ObjectText:lower():match("^%s*(%w+)%s+present")
+    for _, kind in ipairs(giftTypes) do
+        if name == kind:lower() then return kind end
+    end
+    return "Unknown"
+end
+local function giftScreenPosition(camera, worldPosition)
+    local point, visible = camera:WorldToViewportPoint(worldPosition)
+    local viewport = camera.ViewportSize
+    local center = viewport / 2
+    local position = Vector2.new(point.X, point.Y)
+    if not visible then
+        local direction = position - center
+        if point.Z <= 0 then direction = -direction end
+        if direction.Magnitude < 0.01 then direction = Vector2.new(0, -1) end
+        local half = Vector2.new(math.max(20, center.X - 85), math.max(20, center.Y - 55))
+        local scale = math.min(half.X / math.max(0.01, math.abs(direction.X)),
+            half.Y / math.max(0.01, math.abs(direction.Y)))
+        position = center + direction * scale
+    end
+    return position, visible
+end
+local function renderGiftESP()
+    setthreadidentity(8)
+    local folder = workspace:FindFirstChild("XmasMyPresents")
+    local camera = workspace.CurrentCamera
+    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    local seen = {}
+    local available, matched, drawn = 0, 0, 0
+    local byType = {}
+    if folder then
+        for _, gift in ipairs(folder:GetChildren()) do
+            local part = gift:FindFirstChild("Box", true)
+            if not part or not part:IsA("BasePart") then
+                part = if gift:IsA("BasePart") then gift else gift:FindFirstChildWhichIsA("BasePart", true)
+            end
+            if part then
+                local kind = giftKind(gift)
+                available += 1
+                byType[kind] = (byType[kind] or 0) + 1
+                local distance = if root then (root.Position - part.Position).Magnitude else math.huge
+                if selectedGiftTypes[kind] then
+                    matched += 1
+                    if espEnabled and camera and distance <= espRange then
+                        seen[gift] = true
+                        drawn += 1
+                        local mark = giftMarks[gift]
+                        if not mark then
+                            local text = Drawing.new("Text")
+                            text.Size, text.Center, text.Outline = 18, true, true
+                            local line = Drawing.new("Line")
+                            line.Thickness = 1.5
+                            mark = {text = text, line = line}
+                            giftMarks[gift] = mark
+                        end
+                        local position, onScreen = giftScreenPosition(camera, part.Position)
+                        local color = giftColors[kind]
+                        mark.text.Color, mark.line.Color = color, color
+                        mark.text.Text = kind .. " Present"
+                            .. (if espDistance then string.format(" | %d studs", math.floor(distance)) else "")
+                            .. (if onScreen then "" else " >>")
+                        mark.text.Position = position - Vector2.new(0, 22)
+                        mark.text.Visible = true
+                        mark.line.From = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y - 40)
+                        mark.line.To = position
+                        mark.line.Visible = espTracers
+                    end
+                end
+            end
+        end
+    end
+    for gift, mark in pairs(giftMarks) do
+        if not seen[gift] then
+            removeGiftMark(mark)
+            giftMarks[gift] = nil
+        end
+    end
+    espState = {available = available, matched = matched, drawn = drawn, byType = byType}
+    local counts = {}
+    for _, kind in ipairs(giftTypes) do
+        if byType[kind] then table.insert(counts, kind .. ": " .. tostring(byType[kind])) end
+    end
+    local summary = string.format("%s | Available: %d | Selected types: %d | Marked: %d",
+        if espEnabled then "ON" else "OFF", available, matched, drawn)
+    if #counts > 0 then summary ..= "\n" .. table.concat(counts, " | ") end
+    if available == 0 then summary ..= "\nNo collectible gifts currently loaded." end
+    if summary ~= giftSummary.LastSummary then
+        giftSummary.LastSummary = summary
+        giftSummary:SetDesc(summary)
+    end
+end
+
+local theme = settingsTab:AddDropdown("CCTheme", {
+    Title = "Theme", Values = {"Dark", "Darker", "Light", "Aqua", "Amethyst", "Rose"},
+    Multi = false, Default = 1
+})
+theme:OnChanged(function(value)
+    setthreadidentity(8)
+    Fluent:SetTheme(value)
+end)
+local transparent = settingsTab:AddToggle("CCTransparency", {Title = "Transparent background", Default = false})
+transparent:OnChanged(function(value)
+    setthreadidentity(8)
+    Fluent:ToggleTransparency(value)
+end)
+local menuKey = settingsTab:AddKeybind("MenuKeybind", {
+    Title = "Show / hide menu", Description = "Default: Right Ctrl", Default = "RightControl", Mode = "Toggle"
+})
+Fluent.MinimizeKeybind = menuKey
+local bindingLabel = settingsTab:AddParagraph({Title = "Menu shortcut", Content = "Current key: RightControl"})
+menuKey:OnChanged(function()
+    setthreadidentity(8)
+    bindingLabel:SetDesc("Current key: " .. tostring(menuKey.Value))
+end)
+settingsTab:AddParagraph({
+    Title = "Account-specific configs",
+    Content = "Saves boss selections, borders, Gift ESP filters, theme and menu key for this account.\nAuto Boss is excluded and always starts OFF.\nSet a saved config as autoload to restore it on the next execution."
+})
+local saveManager
+local configOK, configError = pcall(function()
+    saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
+    saveManager:SetLibrary(Fluent)
+    saveManager:SetIgnoreIndexes({"CCMultiEnabled"})
+    saveManager:SetFolder("CardChronicles/MultiBoss/" .. tostring(player.UserId))
+    saveManager:BuildConfigSection(settingsTab)
+    saveManager:LoadAutoloadConfig()
+    if isfile(saveManager.Folder .. "/settings/__autosave.json") then
+        local loaded, loadError = saveManager:Load("__autosave")
+        assert(loaded, tostring(loadError))
+    end
+end)
+if not configOK then
+    settingsTab:AddParagraph({Title = "Config unavailable", Content = tostring(configError)})
+end
+master:SetValue(false)
+
+-- Save only when user settings change; cooldowns and Auto Boss are excluded.
+local autoSaveStatus = settingsTab:AddParagraph({
+    Title = "Auto save", Content = "Settings save automatically after changes and restore on next execution."
+})
+local function configSnapshot()
+    local function stable(value)
+        if type(value) ~= "table" then return tostring(value) end
+        local parts = {}
+        for key, item in pairs(value) do
+            table.insert(parts, tostring(key) .. "=" .. stable(item))
+        end
+        table.sort(parts)
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    local parts = {}
+    for optionIndex, option in pairs(Fluent.Options) do
+        local index = tostring(optionIndex)
+        if index == "MenuKeybind" or (index:sub(1, 2) == "CC" and index ~= "CCMultiEnabled") then
+            table.insert(parts, index .. "=" .. stable(option.Value) .. ":" .. tostring(option.Mode))
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, "|")
+end
+local savedSnapshot = nil
+local function saveChangedConfig()
+    if not configOK or not saveManager then return end
+    local snapshot = configSnapshot()
+    if snapshot == savedSnapshot then return end
+    local ok, err = saveManager:Save("__autosave")
+    if ok then
+        savedSnapshot = snapshot
+        autoSaveStatus:SetDesc("Saved automatically for " .. player.Name .. ". Restores on next execution.")
+    else
+        autoSaveStatus:SetDesc("Auto save failed: " .. tostring(err))
+    end
+end
+table.insert(cleanupTasks, function()
+    setthreadidentity(8)
+    saveChangedConfig()
+end)
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        task.wait(2)
+        if not alive or Fluent.Unloaded then break end
+        setthreadidentity(8)
+        local ok, err = pcall(saveChangedConfig)
+        if not ok then warn("[CC Auto Save] " .. tostring(err)) end
+    end
+end)
+
+control.OnInvoke = function(action, arg)
+    setthreadidentity(8)
+    if action == "status" then return status() end
+    if action == "esp_status" then return espState end
+    if action == "configure_esp" and type(arg) == "table" then
+        if arg.enabled ~= nil then giftEnabledOption:SetValue(arg.enabled == true) end
+        if type(arg.types) == "table" then giftTypeOption:SetValue(arg.types) end
+        return true
+    end
+    if action == "configure" and type(arg) == "table" then
+        local opt = optionsByFolder[arg.folder]
+        if not opt then return false end
+        if arg.border and table.find(opt.dropdown.Values, arg.border) then opt.dropdown:SetValue(arg.border) end
+        if arg.selected ~= nil then opt.toggle:SetValue(arg.selected == true) end
+        return true
+    end
+    if action == "enable" then
+        master:SetValue(arg == true)
+        return true
+    end
+    return false
+end
+
+table.insert(connections, packets.BossUIData.OnClientEvent:Connect(function(data)
+    if alive and type(data) == "table" then
+        setCooldown(data.folderName, data.bossCooldownRemaining)
+    end
+end))
+
+table.insert(connections, packets.BossFightResult.OnClientEvent:Connect(function(result)
+    setthreadidentity(8)
+    if not alive or type(result) ~= "table" then return end
+    setCooldown(result.bossFolderName or (pending and pending.folder), result.bossCooldownRemaining)
+    if not pending then return end
+    if pending.elf then return end
+    if result.bossFolderName and result.bossFolderName ~= pending.folder then return end
+    local row = pending
+    pending = nil
+    lastFinished = os.clock()
+    finishDelay = 4
+    if result.bossCooldownRemaining then
+        row.nextAt = os.clock() + math.max(0, tonumber(result.bossCooldownRemaining) or 0)
+    end
+    if result.rejected then
+        row.note = tostring(result.reason or "rejected")
+        row.nextAt = math.max(row.nextAt, os.clock() + 10)
+    else
+        if result.won then wins += 1 else losses += 1 end
+        row.note = if result.won then "Won" else "Lost"
+    end
+    setMessage(row.name .. " [" .. row.border .. "]: " .. row.note)
+end))
+
+
+local function factoryRemotes()
+    local folder = RS:FindFirstChild("SaveChristmas")
+    return folder and folder:FindFirstChild("Factory"), folder and folder:FindFirstChild("Push")
+end
+local function receiveFactoryPush(topic, data)
+    setthreadidentity(8)
+    if not alive or topic ~= "factory" or type(data) ~= "table" then return end
+    if type(data.state) == "table" and data.state.ok then
+        factoryState = data.state
+        lastFactoryPull = os.clock()
+    end
+    if data.kind ~= "elf" or not pending or pending.elf ~= data.elf then return end
+    local row = pending
+    if data.tier and tonumber(data.tier) ~= row.fightTier then return end
+    pending = nil
+    lastFinished = os.clock()
+    finishDelay = eventInterval
+    row.nextAt = os.clock() + eventInterval
+    if data.won == true then wins += 1 else losses += 1 end
+    row.note = if data.won == true then "Won" else "Lost"
+    setMessage(row.name .. " [" .. row.border .. "]: " .. row.note)
+    -- Never reuse a stale fighting flag after an event result.
+    lastFactoryPull = -100
+    for _, other in ipairs(rows) do
+        if other.elf and other.note == "Waiting for current event fight." then other.nextAt = 0 end
+    end
+end
+local function bindFactoryPush()
+    local _, push = factoryRemotes()
+    if push and push ~= factoryPush then
+        factoryPush = push
+        table.insert(connections, push.OnClientEvent:Connect(receiveFactoryPush))
+    end
+end
+bindFactoryPush()
+local function eventFight(row)
+    bindFactoryPush()
+    local remote = factoryRemotes()
+    if not remote or not factoryPush then
+        row.note, row.nextAt = "Christmas event is not available.", os.clock() + 15
+        cancelWalk()
+        return
+    end
+    if not factoryState or os.clock() - lastFactoryPull >= (if factoryState.fighting then 0.75 else 3) then
+        local ok, state = pcall(function() return remote:InvokeServer("state") end)
+        lastFactoryPull = os.clock()
+        if ok and type(state) == "table" and state.ok then factoryState = state
+        else
+            row.note, row.nextAt = "Could not read event state.", os.clock() + 10
+            cancelWalk()
+            return
+        end
+    end
+    if not factoryState.on or not factoryState.open then
+        row.note, row.nextAt = "Christmas factory is closed.", os.clock() + 15
+        cancelWalk()
+        return
+    end
+    if factoryState.fighting and factoryState.fighting ~= false then
+        row.note, row.nextAt = "Waiting for current event fight.", os.clock() + 0.5
+        cancelWalk()
+        return
+    end
+    local elfState = nil
+    for _, state in ipairs(factoryState.elves or {}) do
+        if state.id == row.elf then elfState = state; break end
+    end
+    local tier = table.find({"Base", "Gold", "Magmatic", "Abyssal"}, row.border)
+    if not tier or not elfState or elfState.unlocked ~= true
+        or tier > math.min(4, (tonumber(elfState.beat) or 0) + 1) then
+        row.note, row.nextAt = "Elf or border locked. Complete its prerequisites first.", os.clock() + 30
+        cancelWalk()
+        return
+    end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not root or not humanoid or humanoid.Health <= 0 then
+        cancelWalk()
+        row.note, row.nextAt = "Waiting for your character.", os.clock() + 1
+        return
+    end
+    local at = factoryConfig.ELF_BY_ID[row.elf].at
+    local distance = ((root.Position - at) * Vector3.new(1, 0, 1)).Magnitude
+    if distance > math.min(20, factoryConfig.RANGE - 4) or math.abs(root.Position.Y - at.Y) > 15 then
+        if not autoWalk or distance > 180 or math.abs(root.Position.Y - at.Y) > 30 then
+            cancelWalk()
+            row.note, row.nextAt = "Walk to " .. row.name .. " in Santa's Factory.", os.clock() + 1
+            return
+        end
+        if movingRow ~= row then
+            movingRow, row.moveStartedAt = row, os.clock()
+        end
+        if os.clock() - row.moveStartedAt > 15 then
+            cancelWalk()
+            row.note, row.nextAt = "Path blocked. Move closer to this Elf.", os.clock() + 10
+            return
+        end
+        humanoid:MoveTo(Vector3.new(at.X, root.Position.Y, at.Z))
+        row.note = "Walking to boss (" .. math.ceil(distance) .. " studs)"
+        return
+    end
+    cancelWalk()
+    pending = row
+    row.startedAt, row.fightTier = os.clock(), tier
+    lastAttempt = os.clock()
+    setMessage("Starting " .. row.name .. " [" .. row.border .. "]")
+    local ok, response = pcall(function()
+        return remote:InvokeServer("fight", row.elf, tier, false)
+    end)
+    if not alive then return end
+    if pending ~= row then return end
+    if ok and type(response) == "table" and response.ok == true then
+        row.note = "In battle"
+        lastFactoryPull = -100
+        return
+    end
+    pending = nil
+    row.note = if ok and type(response) == "table" then tostring(response.err or "Try again.") else tostring(response)
+    local lowerReason = row.note:lower()
+    local backoff = if lowerReason:find("thrott") or lowerReason:find("too fast")
+        or lowerReason:find("rate") then 5 else 1.5
+    row.nextAt = os.clock() + backoff
+    lastFactoryPull = -100
+    setMessage(row.name .. " [" .. row.border .. "]: " .. row.note)
+end
+
+local function tickRotation()
+    setthreadidentity(8)
+    if not enabled then return end
+    if pending then
+        if os.clock() - pending.startedAt > 180 then
+            master:SetValue(false)
+            setMessage("Stopped: no battle result after 180 seconds. Check your current battle.")
+        end
+        return
+    end
+    if os.clock() - lastFinished < finishDelay then return end
+    if not notifications.CanStartFight() then return end
+    if rewards.IsOpen and rewards.IsOpen() then
+        rewards.Close()
+        lastAttempt = os.clock()
+        return
+    end
+    if movingRow and (not movingRow.selected or not autoWalk) then cancelWalk() end
+    local candidate = movingRow
+    for _ = 1, (if candidate then 0 else #rows) do
+        cursor = cursor % #rows + 1
+        local row = rows[cursor]
+        if row.selected and os.clock() >= row.nextAt and os.clock() >= row.cooldownUntil then
+            candidate = row
+            break
+        end
+    end
+    if not candidate then return end
+    local row = candidate
+    if os.clock() - lastAttempt < (if row.elf then eventInterval else 2) then return end
+    if row.elf then eventFight(row); return end
+    pending = row
+    row.startedAt = os.clock()
+    lastAttempt = os.clock()
+    setMessage("Starting " .. row.name .. " [" .. row.border .. "]")
+    local ok, response = pcall(function()
+        return packets.BossFightAttempt:Fire(row.folder, row.border)
+    end)
+    if not alive then return end
+    if ok and type(response) == "table" and response.ok == true then
+        row.note = "In battle"
+        return
+    end
+    if pending == row then pending = nil end
+    local reason = if ok and type(response) == "table" then tostring(response.reason or "unknown") else tostring(response)
+    row.note = reason
+    local delaySeconds = 15
+    if reason == "cooldown" then
+        setCooldown(row.folder, response.secondsLeft)
+        delaySeconds = math.max(2, tonumber(response.secondsLeft) or 10) + 1
+    elseif reason == "fight_limit" or reason == "guard_failed" or reason == "throttled" then
+        delaySeconds = 5
+    elseif reason == "progression" or reason:lower():find("lock") or reason:lower():find("border") then
+        delaySeconds = 60
+    end
+    row.nextAt = os.clock() + delaySeconds
+    setMessage(row.name .. " [" .. row.border .. "]: " .. reason)
+end
+
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        local ok, err = pcall(tickRotation)
+        if not ok then
+            master:SetValue(false)
+            setMessage("Stopped due to an error: " .. tostring(err))
+            warn("[CC Multi Boss] " .. tostring(err))
+        end
+        task.wait(0.2)
+    end
+    stop()
+end)
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        local ok, err = pcall(renderStatus)
+        if not ok then
+            warn("[CC Multi Boss UI] " .. tostring(err))
+            break
+        end
+        task.wait(0.5)
+    end
+end)
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        local ok, err = pcall(renderGiftESP)
+        if not ok then
+            clearGiftMarks()
+            warn("[CC Gift ESP] " .. tostring(err))
+            break
+        end
+        task.wait(0.15)
+    end
+end)
+window:SelectTab(1)
+Fluent:Notify({Title = "Multi Boss", Content = "Loaded. Configure world bosses, Event Bosses or Gift ESP. Right Ctrl toggles the menu.", Duration = 6})
+
