@@ -13,6 +13,7 @@ Open `multi-boss-fluent.luau` in your executor and execute it after the game fin
 - **Controls → Auto hide battle:** hide battle views and the event boss menu while fights continue; turn it off to show the last automatically hidden active battle and allow opening the event boss menu.
 - **Gift ESP:** filter collectible gift types, with distance labels and tracers.
 - **Settings:** theme, transparency, menu shortcut, and account-specific configs.
+- **Settings → Anti-AFK:** enabled by default, saves per account, and works independently of Auto Boss. Sends an input when Roblox reports idle; unloading disconnects the listener. Requires executor support for VirtualUser input.
 - Settings save automatically after changes. Auto Boss always starts off.
 - Default menu shortcut: **Right Ctrl**.
 

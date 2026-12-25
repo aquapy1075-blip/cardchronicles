@@ -49,6 +49,9 @@ local rows = {
 local borders = {"Base", "Gold", "Magmatic", "Abyssal", "Mystic", "Chronicle"}
 local alive, enabled = true, false
 local autoHideBattle = true
+local antiAfk = true
+local antiAfkPulses = 0
+local antiAfkWarned = false
 local lastAutoHiddenSlot = nil
 local hiddenBattleCount = 0
 local pending = nil
@@ -105,6 +108,7 @@ local function status()
             progress = sealed.data and sealed.data.progress,
             history = sealed.data and sealed.histories[tostring(sealed.data.baseCardId)]},
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
+        antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
         krampus = {enabled = krampusRow.selected, note = krampusRow.note,
             retryIn = math.max(0, math.ceil(krampusRow.nextAt - os.clock())),
             bars = factoryState and factoryState.bars, parts = factoryState and factoryState.parts}}
@@ -122,6 +126,21 @@ local function stop()
     if not Fluent.Unloaded then Fluent:Destroy() end
 end
 table.insert(connections, stopEvent.Event:Connect(stop))
+-- One idle listener per script run; stop/re-execute disconnects it with the other listeners.
+table.insert(connections, player.Idled:Connect(function()
+    if not alive or Fluent.Unloaded or not antiAfk then return end
+    local ok, err = pcall(function()
+        local virtualUser = game:GetService("VirtualUser")
+        virtualUser:CaptureController()
+        virtualUser:ClickButton2(Vector2.zero)
+    end)
+    if ok then
+        antiAfkPulses += 1
+    elseif not antiAfkWarned then
+        antiAfkWarned = true
+        warn("[CC Anti-AFK] Input failed: " .. tostring(err))
+    end
+end))
 main:AddParagraph({
     Title = "Boss rotation",
     Content = "1. Select bosses in Boss / Border, Sealed Boss or Event Bosses.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Current battles finish first.\nDefault menu key: Right Ctrl. Change it in Settings."
@@ -508,6 +527,14 @@ local bindingLabel = settingsTab:AddParagraph({Title = "Menu shortcut", Content 
 menuKey:OnChanged(function()
     setthreadidentity(8)
     bindingLabel:SetDesc("Current key: " .. tostring(menuKey.Value))
+end)
+local antiAfkOption = settingsTab:AddToggle("CCAntiAFK", {
+    Title = "Anti-AFK", Description = "Send an idle input to prevent inactivity disconnects. Works while Auto Boss is off.",
+    Default = true
+})
+antiAfkOption:OnChanged(function(value)
+    antiAfk = value == true
+    antiAfkWarned = false
 end)
 settingsTab:AddParagraph({
     Title = "Account-specific configs",
