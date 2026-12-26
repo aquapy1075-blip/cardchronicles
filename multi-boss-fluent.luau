@@ -677,14 +677,19 @@ do
     end
     local sortOption = weatherTab:AddDropdown("CCWeatherSort", {Title = "Sort weather by", Values = {"Rarity tier", "Luck multiplier", "Luck bonus", "Border bonus"}, Default = 1})
     sortOption:OnChanged(function(value) weatherTools.sort = value; refresh() end)
+    local settingsRevision = 0
     local notifyOption = weatherTab:AddToggle("CCWeatherWebhook", {Title = "Weather webhook", Default = false})
-    notifyOption:OnChanged(function(value) weatherTools.webhook = value == true end)
+    notifyOption:OnChanged(function(value)
+        weatherTools.webhook = value == true
+        settingsRevision += 1
+        weatherTools.note = if weatherTools.webhook then "Waiting for weather data" else "Off"
+    end)
     local rareOption = weatherTab:AddDropdown("CCWeatherNotifyTypes", {Title = "Notify for weather", Values = values(), Multi = true,
         Default = {"Resurrected", "Manga", "Celestial's Domain", "Great Cataclysm", "Blizzard", "Blood Rain"}})
-    rareOption:OnChanged(function(value) weatherTools.notify = table.clone(value) end)
+    rareOption:OnChanged(function(value) weatherTools.notify = table.clone(value); settingsRevision += 1 end)
     table.insert(weatherTools.dropdowns, rareOption)
     local urlOption = weatherTab:AddInput("CCWeatherWebhookURL", {Title = "Webhook URL", Default = "", Placeholder = "https://discord.com/api/webhooks/...", Finished = true})
-    urlOption:OnChanged(function(value) weatherTools.url = tostring(value):match("^%s*(.-)%s*$") end)
+    urlOption:OnChanged(function(value) weatherTools.url = tostring(value):match("^%s*(.-)%s*$"); settingsRevision += 1 end)
     local webhookStatus = weatherTab:AddParagraph({Title = "Webhook status", Content = "Off"})
     local latest
     local eventToken = 0
@@ -692,32 +697,42 @@ do
         for name, on in pairs(weatherTools.notify) do if on and normalize(name) == key then return true end end
         return false
     end
-    local function send(data, token)
-        if not weatherTools.webhook or not alive or Fluent.Unloaded or token ~= eventToken then return end
-        if client.GetActiveWeatherKey() ~= data.key or data.expiresAt <= workspace:GetServerTimeNow() then return end
-        local key = normalize(data.key)
-        if not selected(key) then return end
-        if not weatherTools.url:match("^https://[^%s]+$") then weatherTools.note = "Enter an HTTPS webhook URL"; return end
-        local id = game.JobId .. ":" .. key .. ":" .. tostring(data.expiresAt)
+    local function occurrenceId(data)
+        return game.JobId .. ":" .. normalize(data.key) .. ":" .. tostring(data.expiresAt)
+    end
+    local function send(data, token, revision, url)
+        local function valid()
+            return alive and not Fluent.Unloaded and weatherTools.webhook and token == eventToken
+                and revision == settingsRevision and url == weatherTools.url
+                and normalize(client.GetActiveWeatherKey()) == normalize(data.key)
+                and data.expiresAt > workspace:GetServerTimeNow() and selected(normalize(data.key))
+        end
+        if not valid() then return end
+        local id = occurrenceId(data)
         if weatherTools.sent[id] then return end
         local sender = if type(request) == "function" then request else http_request
         if type(sender) ~= "function" then weatherTools.note = "Executor HTTP request unavailable"; return end
-        weatherTools.sent[id] = true
-        local url = weatherTools.url
-        local row = weatherTools.rows[key]
+        local row = weatherTools.rows[normalize(data.key)]
         local body = http:JSONEncode({username = "Card Chronicles", allowed_mentions = {parse = {}}, embeds = {{
             title = "Weather: " .. tostring(data.display or data.key),
             description = buffText(row), color = 10181046,
             fields = {{name = "Player", value = player.Name, inline = true},
-                {name = "Time left", value = tostring(math.max(0, math.floor((tonumber(data.expiresAt) or workspace:GetServerTimeNow()) - workspace:GetServerTimeNow()))) .. "s", inline = true},
+                {name = "Time left", value = tostring(math.max(0, math.floor(data.expiresAt - workspace:GetServerTimeNow()))) .. "s", inline = true},
                 {name = "Server", value = game.JobId}},
         }}})
         for attempt = 1, 3 do
-            if not alive or Fluent.Unloaded or not weatherTools.webhook or token ~= eventToken or url ~= weatherTools.url then return end
+            if not valid() then return end
+            weatherTools.note = "Sending: " .. tostring(data.display or data.key) .. " (attempt " .. attempt .. "/3)"
             local ok, response = pcall(sender, {Url = url, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = body})
-            local code = ok and type(response) == "table" and tonumber(response.StatusCode) or 0
-            if code >= 200 and code < 300 then weatherTools.note = "Sent: " .. tostring(data.display or data.key); return end
-            weatherTools.note = "Webhook failed (HTTP " .. code .. ")"
+            local code = if ok and type(response) == "table" then tonumber(response.StatusCode or response.Status) or 0 else 0
+            if code >= 200 and code < 300 then
+                -- Only successful delivery is deduplicated. Failed attempts may be retried by changing settings.
+                weatherTools.sent[id] = true
+                if valid() then weatherTools.note = "Sent: " .. tostring(data.display or data.key) end
+                return
+            end
+            if not valid() then return end
+            weatherTools.note = "Webhook failed (HTTP " .. code .. "). Check URL or toggle webhook to retry."
             if code ~= 0 and code ~= 429 and code < 500 then return end
             if attempt < 3 then task.wait(15 * attempt) end
         end
@@ -745,24 +760,55 @@ do
             eventToken += 1
             latest = table.clone(data)
             latest.expiresAt = expires
-            local token = eventToken
-            task.spawn(function() send(latest, token) end)
         end
     end
     for _, packet in ipairs({packets.WeatherSync, packets.WeatherUpdate}) do
         table.insert(connections, packet.OnClientEvent:Connect(observe))
     end
-    -- Bootstrap the current server payload read-only from the native UI cache.
-    pcall(function()
-        for _, value in pairs(getupvalues(client.GetCurrentForGenerationUI)) do
-            if type(value) == "table" and value.key == client.GetActiveWeatherKey() then observe(value) end
+    local function readCurrentWeather()
+        -- The cache can become ready after script/config initialization.
+        pcall(function()
+            for _, value in pairs(getupvalues(client.GetCurrentForGenerationUI)) do
+                if type(value) == "table" and normalize(value.key) == normalize(client.GetActiveWeatherKey()) then observe(value) end
+            end
+        end)
+    end
+    local sending = false
+    local attempted = nil
+    local function updateWebhook()
+        if latest and (normalize(client.GetActiveWeatherKey()) ~= normalize(latest.key)
+            or latest.expiresAt <= workspace:GetServerTimeNow()) then
+            latest = nil
+            eventToken += 1
         end
-    end)
+        if not weatherTools.webhook then weatherTools.note = "Off"; return end
+        if not weatherTools.url:match("^https://[^%s]+$") then weatherTools.note = "Enter an HTTPS webhook URL"; return end
+        if not latest then weatherTools.note = "Waiting for active weather data"; return end
+        if not selected(normalize(latest.key)) then
+            weatherTools.note = "Waiting for selected weather (current: " .. tostring(latest.display or latest.key) .. ")"
+            return
+        end
+        local id = occurrenceId(latest)
+        if weatherTools.sent[id] then weatherTools.note = "Sent: " .. tostring(latest.display or latest.key); return end
+        local attemptId = id .. ":" .. settingsRevision
+        if sending or attempted == attemptId then return end
+        sending, attempted = true, attemptId
+        local data, token, revision, url = table.clone(latest), eventToken, settingsRevision, weatherTools.url
+        task.spawn(function()
+            local ok = pcall(send, data, token, revision, url)
+            sending = false
+            if not ok and token == eventToken and revision == settingsRevision then
+                weatherTools.note = "Webhook request error. Check executor HTTP support; toggle webhook to retry."
+            end
+        end)
+    end
+    readCurrentWeather()
     task.spawn(function()
         while alive and not Fluent.Unloaded do
             setthreadidentity(8)
-            webhookStatus:SetDesc(if weatherTools.webhook then weatherTools.note else "Off")
-            if latest and client.GetActiveWeatherKey() ~= latest.key then latest = nil; eventToken += 1 end
+            readCurrentWeather()
+            updateWebhook()
+            webhookStatus:SetDesc(weatherTools.note)
             task.wait(2)
         end
     end)
