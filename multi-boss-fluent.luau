@@ -219,13 +219,15 @@ hideBattleOption:OnChanged(function(value)
     autoHideBattle = value == true
     -- Disabling enforcement leaves the current view alone. Only the player opens it.
 end)
--- Automated requests use the same packet as manual starts, so the game otherwise
--- treats every rotation attempt as a click and opens its battle fullscreen.
+-- FightStart is also emitted for Infinite floors and other native auto modes.
+-- Keep hidden slots minimized across starts; preserve a view the player opened.
+-- Manual Show remains untouched when Auto hide is disabled.
 local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
 local originalFightDispatch = fightRenderer.dispatch
 local quietFightDispatch
 quietFightDispatch = function(slot, event, ...)
-    if alive and pending and type(event) == "table" and event.op == fightStartOp then
+    if alive and type(event) == "table" and event.op == fightStartOp
+        and (autoHideBattle or pending or fightRenderer.GetFullscreenSlot() ~= slot) then
         local quietEvent = table.clone(event)
         quietEvent.suppressAutoFullscreen = true
         return originalFightDispatch(slot, quietEvent, ...)
