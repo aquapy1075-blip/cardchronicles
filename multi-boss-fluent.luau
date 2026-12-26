@@ -248,14 +248,13 @@ task.spawn(function()
     end
 end)
 -- FightStart is also emitted for Infinite floors and other native auto modes.
--- Keep hidden slots minimized across starts; preserve a view the player opened.
--- Manual Show remains untouched when Auto hide is disabled.
+-- Both start suppression and polling must obey the same toggle. With it OFF,
+-- forward native events unchanged and leave manual opening/closing to the game.
 local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
 local originalFightDispatch = fightRenderer.dispatch
 local quietFightDispatch
 quietFightDispatch = function(slot, event, ...)
-    if alive and type(event) == "table" and event.op == fightStartOp
-        and (autoHideBattle or pending or fightRenderer.GetFullscreenSlot() ~= slot) then
+    if alive and autoHideBattle and type(event) == "table" and event.op == fightStartOp then
         local quietEvent = table.clone(event)
         quietEvent.suppressAutoFullscreen = true
         return originalFightDispatch(slot, quietEvent, ...)
