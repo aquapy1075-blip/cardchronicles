@@ -58,7 +58,6 @@ local antiAfkBlockedRejoins = 0
 local antiAfkBusy = false
 local antiAfkStatus = "Starting"
 local antiAfkSummary
-local lastAutoHiddenSlot = nil
 local hiddenBattleCount = 0
 local pending = nil
 local movingRow = nil
@@ -215,20 +214,30 @@ local hideBattleOption = main:AddToggle("CCAutoHideBattle", {
     Title = "Auto hide battle", Description = "Hide battle views and the event boss menu while fights continue.",
     Default = true
 })
-local function restoreHiddenBattle()
-    local slot = lastAutoHiddenSlot
-    lastAutoHiddenSlot = nil
-    if slot and fightRenderer.HasFight(slot) and fightRenderer.Show(slot) then return end
-    for candidate = 1, 2 do
-        if fightRenderer.HasFight(candidate) and fightRenderer.Show(candidate) then return end
-    end
-end
 hideBattleOption:OnChanged(function(value)
     setthreadidentity(8)
     autoHideBattle = value == true
-    if not autoHideBattle then restoreHiddenBattle() end
+    -- Disabling enforcement leaves the current view alone. Only the player opens it.
 end)
-table.insert(cleanupTasks, restoreHiddenBattle)
+-- Automated requests use the same packet as manual starts, so the game otherwise
+-- treats every rotation attempt as a click and opens its battle fullscreen.
+local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
+local originalFightDispatch = fightRenderer.dispatch
+local quietFightDispatch
+quietFightDispatch = function(slot, event, ...)
+    if alive and pending and type(event) == "table" and event.op == fightStartOp then
+        local quietEvent = table.clone(event)
+        quietEvent.suppressAutoFullscreen = true
+        return originalFightDispatch(slot, quietEvent, ...)
+    end
+    return originalFightDispatch(slot, event, ...)
+end
+fightRenderer.dispatch = quietFightDispatch
+table.insert(cleanupTasks, function()
+    if fightRenderer.dispatch == quietFightDispatch then
+        fightRenderer.dispatch = originalFightDispatch
+    end
+end)
 local function hideVisibleBattles()
     setthreadidentity(8)
     if not autoHideBattle then return end
@@ -238,7 +247,6 @@ local function hideVisibleBattles()
         local slot = fightRenderer.GetFullscreenSlot()
         if not slot then break end
         if fightRenderer.Hide(slot) then
-            lastAutoHiddenSlot = slot
             hiddenBattleCount += 1
         end
     end
