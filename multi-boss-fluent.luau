@@ -316,6 +316,9 @@ master:OnChanged(function(value)
     setthreadidentity(8)
     enabled = value == true
     if enabled then
+        -- A stopped rotation may still own a live battle. Give an explicit resume
+        -- a fresh watchdog window instead of immediately stopping on the old age.
+        if pending then pending.startedAt = os.clock() end
         nativeBoss.StopAutoBattle()
         if packets.BossAutoSelectionClear then packets.BossAutoSelectionClear:Fire() end
         setMessage("Running the selected boss rotation.")
@@ -1760,8 +1763,24 @@ local function tickRotation()
     if pending then
         if pending.krampus then pollKrampusResult(); if not pending then return end end
         if os.clock() - pending.startedAt > 180 then
-            master:SetValue(false)
-            setMessage("Stopped: no battle result after 180 seconds. Check your current battle.")
+            if fightRenderer.HasFight(1) or fightRenderer.HasFight(2) then
+                master:SetValue(false)
+                setMessage("Paused: battle still active after 180 seconds. Check or resume the battle, then enable Auto Boss again.")
+            else
+                -- Missing result callbacks must not leave a permanent pending lock.
+                -- No win/loss is inferred; the next attempt remains server-validated.
+                local stale = pending
+                pending = nil
+                stale.note = "Result missing; retrying after battle closed"
+                stale.nextAt = os.clock() + 5
+                if stale.sealed then
+                    sealed.note = stale.note
+                    sealed.nextAt = stale.nextAt
+                    pcall(readNativeSealedData)
+                end
+                lastFinished = os.clock()
+                setMessage(stale.note)
+            end
         end
         return
     end
