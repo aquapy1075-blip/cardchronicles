@@ -51,6 +51,8 @@ local rows = {
 local borders = {"Base", "Gold", "Magmatic", "Abyssal", "Mystic", "Chronicle"}
 local alive, enabled = true, false
 local autoHideBattle = true
+local hideRewards = true
+local hiddenRewardCount = 0
 local antiAfk = true
 local antiAfkPulses = 0
 local antiAfkWarned = false
@@ -115,6 +117,7 @@ local function status()
             progress = sealed.data and sealed.data.progress,
             history = sealed.data and sealed.histories[tostring(sealed.data.baseCardId)]},
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
+        hideRewards = hideRewards, hiddenRewardCount = hiddenRewardCount,
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
         antiAfkStatus = antiAfkStatus, antiAfkBlockedRejoins = antiAfkBlockedRejoins,
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
@@ -218,6 +221,31 @@ hideBattleOption:OnChanged(function(value)
     setthreadidentity(8)
     autoHideBattle = value == true
     -- Disabling enforcement leaves the current view alone. Only the player opens it.
+end)
+local hideRewardsOption = main:AddToggle("CCHideRewards", {
+    Title = "Hide rewards", Description = "Automatically dismiss reward reveals. Rewards are still granted.",
+    Default = true
+})
+hideRewardsOption:OnChanged(function(value)
+    hideRewards = value == true
+end)
+local function hideVisibleRewards()
+    setthreadidentity(8)
+    if hideRewards and rewards.IsOpen() then
+        -- Native Close also releases the input sink and acknowledges the reveal.
+        rewards.Close()
+        hiddenRewardCount += 1
+    end
+end
+task.spawn(function()
+    while alive and not Fluent.Unloaded do
+        local ok, err = pcall(hideVisibleRewards)
+        if not ok then
+            hideRewardsOption:SetValue(false)
+            warn("[CC Hide Rewards] " .. tostring(err))
+        end
+        task.wait(0.2)
+    end
 end)
 -- FightStart is also emitted for Infinite floors and other native auto modes.
 -- Keep hidden slots minimized across starts; preserve a view the player opened.
@@ -1090,6 +1118,7 @@ control.OnInvoke = function(action, arg)
         return true
     end
     if action == "configure_krampus" then krampusOption:SetValue(arg == true); return true end
+    if action == "hide_rewards" then hideRewardsOption:SetValue(arg == true); return true end
     if action == "hide_battle" then hideBattleOption:SetValue(arg == true); return true end
     if action == "configure_esp" and type(arg) == "table" then
         if arg.enabled ~= nil then giftEnabledOption:SetValue(arg.enabled == true) end
