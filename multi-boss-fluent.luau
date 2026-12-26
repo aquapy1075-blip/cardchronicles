@@ -1150,6 +1150,111 @@ task.spawn(function()
     end
 end)
 
+-- Manual server hopping: search only public instances of this place.
+do
+    local teleport = game:GetService("TeleportService")
+    local http = game:GetService("HttpService")
+    local hopStatus = settingsTab:AddParagraph({Title = "Server hop status", Content = "Ready"})
+    local busy = false
+    local destination = nil
+    local hopAttempt = 0
+    local visited = {[game.JobId] = true}
+    local function showHopStatus(text)
+        setthreadidentity(8)
+        if alive and not Fluent.Unloaded then hopStatus:SetDesc(text) end
+    end
+    local function chooseServer(rows)
+        for _, server in ipairs(rows) do
+            if type(server) == "table" and type(server.id) == "string" and server.id ~= ""
+                and server.id ~= game.JobId and not visited[server.id] then
+                local count, capacity = tonumber(server.playing), tonumber(server.maxPlayers)
+                if count and capacity and count >= 0 and capacity > count then return server.id end
+            end
+        end
+        return nil
+    end
+    local function fetchPage(cursor)
+        local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+            .. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=50"
+        if cursor then url ..= "&cursor=" .. http:UrlEncode(cursor) end
+        local sender = if type(request) == "function" then request else http_request
+        local body
+        if type(sender) == "function" then
+            local response = sender({Url = url, Method = "GET"})
+            local code = type(response) == "table" and tonumber(response.StatusCode or response.Status) or 0
+            if code ~= 200 then
+                error(if code == 429 then "Server list rate limited. Wait before retrying." else "Server list HTTP " .. code, 0)
+            end
+            body = response.Body
+        else
+            body = game:HttpGet(url)
+        end
+        local decoded = http:JSONDecode(body)
+        assert(type(decoded) == "table" and type(decoded.data) == "table", "Invalid server list response")
+        return decoded
+    end
+    local function findServer()
+        local cursor = nil
+        local cursors = {}
+        for page = 1, 5 do
+            if not alive or Fluent.Unloaded then return nil end
+            showHopStatus("Searching public servers (page " .. page .. "/5)...")
+            local result = fetchPage(cursor)
+            local id = chooseServer(result.data)
+            if id then return id end
+            local nextCursor = result.nextPageCursor
+            if type(nextCursor) ~= "string" or nextCursor == "" or cursors[nextCursor] then break end
+            cursors[nextCursor] = true
+            cursor = nextCursor
+            task.wait(0.5)
+        end
+        return nil
+    end
+    local function startHop()
+        if busy or not alive or Fluent.Unloaded then return end
+        busy = true
+        hopAttempt += 1
+        local attempt = hopAttempt
+        task.spawn(function()
+            setthreadidentity(8)
+            local ok, err = pcall(function()
+                local id = findServer()
+                if not alive or Fluent.Unloaded then return end
+                if not id then showHopStatus("No other available server found. Try again later."); return end
+                if configOK and saveManager then
+                    local saved, saveError = saveManager:Save("__autosave")
+                    assert(saved, "Could not save config: " .. tostring(saveError))
+                end
+                visited[id] = true
+                destination = id
+                showHopStatus("Teleport requested. Waiting for Roblox...")
+                teleport:TeleportToPlaceInstance(game.PlaceId, id, player)
+                task.delay(45, function()
+                    if alive and not Fluent.Unloaded and attempt == hopAttempt and destination == id then
+                        destination = nil
+                        busy = false
+                        showHopStatus("Teleport has not completed. If still in this server, press Server hop to retry.")
+                    end
+                end)
+            end)
+            if not ok then
+                destination = nil
+                showHopStatus("Hop failed: " .. tostring(err))
+            end
+            if not destination then busy = false end
+        end)
+    end
+    table.insert(connections, teleport.TeleportInitFailed:Connect(function(who, result, _, placeId, options)
+        if who ~= player or not destination or placeId ~= game.PlaceId then return end
+        if options and options.ServerInstanceId ~= "" and options.ServerInstanceId ~= destination then return end
+        destination = nil
+        busy = false
+        showHopStatus("Teleport failed: " .. tostring(result) .. ". Press Server hop to try another server.")
+    end))
+    settingsTab:AddButton({Title = "Server hop", Description = "Join another public server. Saves config first. Execute the loader again after joining.", Callback = startHop})
+    table.insert(cleanupTasks, function() busy = false; destination = nil end)
+end
+
 control.OnInvoke = function(action, arg)
     setthreadidentity(8)
     if action == "status" then return status() end
