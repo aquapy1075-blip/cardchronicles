@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.3"
+local SCRIPT_VERSION = "1.4"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1442,7 +1442,7 @@ table.insert(connections, packets.BossFightResult.OnClientEvent:Connect(function
     local row = pending
     pending = nil
     lastFinished = os.clock()
-    finishDelay = 4
+    finishDelay = if bossTickets.enabled then 0.6 else 4
     if result.bossCooldownRemaining then
         row.nextAt = os.clock() + math.max(0, tonumber(result.bossCooldownRemaining) or 0)
     end
@@ -2110,6 +2110,8 @@ local function tryBossTicket()
                         return packets.CooldownSkipRedeem:Fire({kind = "boss", key = row.folder})
                     end)
                     if redeemed and type(result) == "table" and result.ok == true then
+                        -- A confirmed redemption must not inherit the uncertain-response backoff.
+                        bossTickets.nextAt = os.clock() + 0.6
                         bossTickets.used += 1
                         bossTickets.remaining = tonumber(result.tickets) or math.max(0, bossTickets.remaining - 1)
                         setCooldown(row.folder, 0)
@@ -2163,7 +2165,6 @@ local function tickRotation()
     if not notifications.CanStartFight() then return end
     if rewards.IsOpen and rewards.IsOpen() then
         rewards.Close()
-        lastAttempt = os.clock()
         return
     end
     if movingRow and (not movingRow.selected or not autoWalk) then cancelWalk() end
@@ -2185,7 +2186,7 @@ local function tickRotation()
     if not candidate then candidate = tryBossTicket() end
     if not candidate or not enabled or not alive or Fluent.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
-    if os.clock() - lastAttempt < (if row.elf then eventInterval else 2) then return end
+    if os.clock() - lastAttempt < (if row.elf then eventInterval else if bossTickets.enabled then 0.6 else 2) then return end
     if row.elf then eventFight(row); return end
     pending = row
     row.startedAt = os.clock()
