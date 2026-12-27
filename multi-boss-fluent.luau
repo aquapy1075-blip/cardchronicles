@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.0"
+local SCRIPT_VERSION = "1.1"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -248,25 +248,45 @@ task.spawn(function()
         task.wait(0.2)
     end
 end)
--- FightStart is also emitted for Infinite floors and other native auto modes.
--- Both start suppression and polling must obey the same toggle. With it OFF,
--- forward native events unchanged and leave manual opening/closing to the game.
+-- Preserve explicit Hide/Show choices per slot across new starts and Infinite floors.
+-- Do not infer intent from a missing fullscreen view at FightStart: a fresh manual
+-- combat also has no visible slot yet and must remain free to open with Auto hide OFF.
 local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
 local originalFightDispatch = fightRenderer.dispatch
-local quietFightDispatch
-quietFightDispatch = function(slot, event, ...)
-    if alive and autoHideBattle and type(event) == "table" and event.op == fightStartOp then
+local originalFightHide = fightRenderer.Hide
+local originalFightShow = fightRenderer.Show
+local hiddenBattleSlots = {}
+for slot = 1, 2 do
+    if fightRenderer.HasFight(slot) and fightRenderer.GetFullscreenSlot() ~= slot then
+        hiddenBattleSlots[slot] = true
+    end
+end
+local rememberFightHide = function(slot, ...)
+    local result = originalFightHide(slot, ...)
+    if alive and result then hiddenBattleSlots[slot or 1] = true end
+    return result
+end
+local rememberFightShow = function(slot, ...)
+    local result = originalFightShow(slot, ...)
+    if alive and result then hiddenBattleSlots[slot or 1] = nil end
+    return result
+end
+local quietFightDispatch = function(slot, event, ...)
+    if alive and (autoHideBattle or hiddenBattleSlots[slot or 1])
+        and type(event) == "table" and event.op == fightStartOp then
         local quietEvent = table.clone(event)
         quietEvent.suppressAutoFullscreen = true
         return originalFightDispatch(slot, quietEvent, ...)
     end
     return originalFightDispatch(slot, event, ...)
 end
+fightRenderer.Hide = rememberFightHide
+fightRenderer.Show = rememberFightShow
 fightRenderer.dispatch = quietFightDispatch
 table.insert(cleanupTasks, function()
-    if fightRenderer.dispatch == quietFightDispatch then
-        fightRenderer.dispatch = originalFightDispatch
-    end
+    if fightRenderer.dispatch == quietFightDispatch then fightRenderer.dispatch = originalFightDispatch end
+    if fightRenderer.Hide == rememberFightHide then fightRenderer.Hide = originalFightHide end
+    if fightRenderer.Show == rememberFightShow then fightRenderer.Show = originalFightShow end
 end)
 local function hideVisibleBattles()
     setthreadidentity(8)
