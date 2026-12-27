@@ -1,6 +1,7 @@
 """Build an offline searchable catalog from a read-only game-data snapshot."""
 import csv
 import json
+import zipfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,7 @@ by_name = {c['name']: c for c in cards.values()}
 sources = {i: [] for i in cards}
 
 
-def add(i, category, detail, evidence, note='', status='Nguồn đã đối chiếu'):
+def add(i, category, detail, evidence, note='', status='Source cross-checked'):
     if i not in cards:
         raise ValueError(f'Unknown source card ID: {i}')
     entry = dict(category=category, detail=detail, evidence=evidence, note=note, status=status)
@@ -30,20 +31,20 @@ for key, name in pack_names.items():
 for weather, pool in cfg['weatherPools'].items():
     for c in pool:
         add(c['id'], 'Weather', f'Weather pool: {weather}', f'CardData.WeatherPools.{weather}',
-            'Card thuộc pool weather này; không phải tên pack thường.')
+            'Belongs to this weather pool, not a regular pack.')
 maps = {v['id']: v['map'] for v in cfg['AscensionConfig']['STORY_BOSSES']}
 for i in raw['memberships']['bossCards']:
-    add(i, 'Boss', f"Boss {cards[i]['name']} — {maps.get(i, 'Map chưa đối chiếu')}",
+    add(i, 'Boss', f"Boss {cards[i]['name']} — {maps.get(i, 'Map not verified')}",
         'CardData.bossCards; AscensionConfig.STORY_BOSSES',
-        'Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.')
+        'Unlocked through boss progression; exact roll/drop behavior follows the in-game system.')
 for i in raw['memberships']['hiddenBosses']:
     add(i, 'Hidden Boss', f"Hidden Boss: {cards[i]['name']}", 'CardData.hiddenBosses',
-        'Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.')
+        'Hidden Boss classification confirmed; map location has not been verified for this catalog.')
 for key, raid in cfg['RaidConfig']['RAIDS'].items():
     for row in cfg['RaidShopConfig']['CARDS'][key]:
         detail = f"Raid: {raid['displayName']}"
         if row.get('price'):
-            detail += f" — Vault, giá cấu hình {row['price']} token"
+            detail += f" — Vault, configured price: {row['price']} token"
         else:
             detail += f" — boss {raid['bossCardName']}"
         add(row['cardId'], 'Raid', detail, f'RaidConfig.RAIDS.{key}; RaidShopConfig.CARDS.{key}')
@@ -51,7 +52,7 @@ for dungeon in cfg['DungeonConfig']['DUNGEONS']:
     for stage, name in enumerate(dungeon['bosses'], 1):
         add(by_name[name]['id'], 'Dungeon', f"Dungeon: {dungeon['displayName']} — boss stage {stage}: {name}",
             f"DungeonConfig.DUNGEONS.{dungeon['key']}; CardData.DungeonBoss",
-            'Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.')
+            'Dungeon source cross-checked; this does not establish drop eligibility in Endless.')
 towers = [('The 25th Night', 'Tower of Beginnings'), ('Golden King', 'Tower of Midas'),
           ('Undefeated Lioness', 'Tower of Scorched Earth'), ('Poseidon', 'Tower of Neptune'),
           ('Machine Herald', 'Tower of Arcane')]
@@ -65,10 +66,10 @@ for event, pool in cfg['limitedEvents'].items():
     expired = bool(meta.get('endUtc') and meta['endUtc'] < raw['serverTime'])
     for c in pool:
         add(c['id'], 'Event', f'Event: {label}', f'CardData.LimitedEvent.{event}',
-            'Có trong pool event; thao tác nhận chi tiết chưa xác minh.' if event not in
+            'Listed in the event pool; exact acquisition steps have not been verified.' if event not in
             ['SaveChristmas', 'WinterPass', 'WorldBoss', 'BattlepassS1', 'BattlepassS2'] else
-            'Xem nguồn chi tiết bổ sung bên dưới nếu có.',
-            'Event đã hết thời gian cấu hình' if expired else 'Pool event; lịch mở tùy game')
+            'See additional source details below where available.',
+            'Event past its configured end date' if expired else 'Event pool; availability follows the game schedule')
 for season_key, season in cfg['BattlepassConfig']['Seasons'].items():
     for tier, reward in season.get('rewardOverrides', {}).items():
         for track in ['free', 'prem']:
@@ -78,7 +79,7 @@ for season_key, season in cfg['BattlepassConfig']['Seasons'].items():
                     add(by_name[item[1]]['id'], 'Battlepass',
                         f"Battlepass: {season['displayName']} ({season_key}) — tier {tier}, {track}",
                         f'BattlepassConfig.Seasons.{season_key}.rewardOverrides.{tier}',
-                        status='Season đã hết thời gian cấu hình' if expired else 'Nguồn đã đối chiếu')
+                        status='Season past its configured end date' if expired else 'Source cross-checked')
 for key, season in cfg['WinterPassConfig']['Seasons'].items():
     for tier, reward in enumerate(season['tiers'], 1):
         for track in ['free', 'prem']:
@@ -91,11 +92,11 @@ for key, event in cfg['WorldBossConfig']['Events'].items():
     if i in cards:
         add(i, 'World Boss', f"World Boss event: {event['bossCardName']} ({key})",
             f'WorldBossConfig.Events.{key}.rewardCardId',
-            'WorldBossConfig.Disabled = true tại snapshot; không coi là nguồn đang mở.', 'World Boss đang disabled')
+            'WorldBossConfig.Disabled = true in this snapshot; do not treat this as an active source.', 'World Boss disabled')
 factory = cfg['SaveChristmasConfig']['FACTORY']
 for elf in factory['ELVES']:
     add(by_name[elf['card']]['id'], 'Event Boss', f"Save Christmas — Santa's Factory — {elf['name']}",
-        'SaveChristmasConfig.FACTORY.ELVES', 'Card reward của Elf; có cấu hình unlockPct và pity.')
+        'SaveChristmasConfig.FACTORY.ELVES', 'Elf card reward; unlockPct and pity are defined in the configuration.')
 for field in ['card', 'secretCard']:
     name = factory['KRAMPUS'][field]
     add(by_name[name]['id'], 'Event Boss', f"Save Christmas — Santa's Factory — Krampus summon / {field}",
@@ -104,28 +105,28 @@ for entry in cfg['UnsealedTrialConfig']['BOSS_UNLOCK_ENTRIES']:
     base = cards[entry['baseId']]
     add(entry['unsealedId'], 'Unsealed', f"Unsealed unlock — boss {base['name']}",
         'UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll',
-        'Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.')
+        'After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.')
 trial_ids = set()
 for entry in cfg['UnsealedTrialConfig']['TRIAL_ENTRIES']:
     trial_ids.add(entry['unsealedId'])
     add(entry['unsealedId'], 'Unsealed', f"Sealed / Unsealed Trial — {entry['displayName']}",
         'UnsealedTrialConfig.TRIAL_ENTRIES',
-        'Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.')
+        "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.")
 for i in raw['memberships']['unsealedSeries']:
     if not sources[i]:
         base = cards.get(cards[i].get('sealedId'), {})
         retired = cfg['UnsealedTrialConfig']['RETIRED_UNSEALED_IDS'].get(str(i), False)
-        add(i, 'Unsealed', f"Unsealed variant — {base.get('name', 'base chưa rõ')}",
+        add(i, 'Unsealed', f"Unsealed variant — {base.get('name', 'unknown base')}",
             'CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS',
-            ('Đã bị loại khỏi Sealed Trial hiện tại. ' if retired else '') +
-            'Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.', 'Cần xác minh đường mở hiện tại')
+            ('Removed from the current Sealed Trial rotation. ' if retired else '') +
+            'Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.', 'Current unlock route needs verification')
 for i in raw['memberships']['TutorialStarters']:
     add(i, 'Tutorial', 'Tutorial starter', 'CardData.TutorialStarters')
 for i in raw['memberships']['devCards']:
-    add(i, 'Dev / Custom', 'Dev / custom card — không coi là card farm thông thường', 'CardData.devCards',
+    add(i, 'Dev / Custom', 'Dev / custom card — not treated as a regular farmable card', 'CardData.devCards',
         status='Dev / custom')
 for i in raw['memberships']['summons']:
-    add(i, 'Ability summon', 'Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường',
+    add(i, 'Ability summon', 'Combat summon — not treated as a regular collectible card',
         'CardData.summons', status='Combat summon')
 
 result = []
@@ -154,5 +155,8 @@ with (ROOT / 'cards.csv').open('w', encoding='utf-8-sig', newline='') as f:
 template = (ROOT / 'template.html').read_text(encoding='utf-8')
 payload = json.dumps({'metadata': metadata, 'cards': result}, ensure_ascii=False).replace('<', '\\u003c')
 (ROOT / 'index.html').write_text(template.replace('__CATALOG_DATA__', payload), encoding='utf-8')
+with zipfile.ZipFile(ROOT / 'card-atlas.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+    for name in ['index.html', 'cards.csv', 'cards.json', 'README.md']:
+        archive.write(ROOT / name, arcname='Card Atlas/' + name)
 print(json.dumps({'cards': len(result), 'categories': Counter(s['category'] for c in result for s in c['sources']),
-                  'uncertainRoutes': sum(any(s['status'] == 'Cần xác minh đường mở hiện tại' for s in c['sources']) for c in result)}, ensure_ascii=False))
+                  'uncertainRoutes': sum(any(s['status'] == 'Current unlock route needs verification' for s in c['sources']) for c in result)}, ensure_ascii=False))

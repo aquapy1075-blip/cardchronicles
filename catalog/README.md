@@ -9,13 +9,17 @@ Open [index.html](index.html) in a browser. It works offline and supports search
 - `availability.json`: native index membership flags, not proof of current server reward availability.
 - `template.html` + `build_catalog.py`: rebuild the HTML/JSON/CSV with `python catalog/build_catalog.py` from the repository root.
 
+## Sharing
+
+Send `index.html` directly, or rename a copy to `card-atlas.html` before sending. It contains the full dataset and works offline; recipients only need a browser. Both CSV download buttons generate their files from the embedded data, so no extra files are required. If a messaging app blocks HTML attachments, send `card-atlas.zip` and ask the recipient to extract it and open `Card Atlas/index.html`. Send `cards.csv` instead for Excel or Google Sheets. A `file:///C:/...` address is local to your computer and cannot be shared as a working web link.
+
 ## Scope
 
 This snapshot comes from Anime Card Chronicles universe `9844129216`, place build `6879`. The capture timestamp is recorded from the game server clock in `cards.json` and on the page. No account data, webhook URL, credentials, or inventory is included.
 
 The catalog includes every entry in `CardData.CardsById`, including 10 dev/custom cards, 8 combat summons, historic event pools, and Unsealed variants. Skins, border variants, and card images are not included as separate entries. The native `GetEveryCardDefinition()` helper returns fewer cards than `CardsById`, so it is not used as the completeness baseline.
 
-Ability names/descriptions remain in the original English from the game. Source labels and notes are in Vietnamese. Per-card evidence identifies the shared module/table used. Pack display names were cross-checked against `PacksUI_client` and `IndexUI_client`; tower rewards against `TowerShared.towerConfig`.
+Ability names/descriptions remain in the original English from the game. All interface labels, source descriptions, statuses, and notes are in English. Per-card evidence identifies the shared module/table used. Pack display names were cross-checked against `PacksUI_client` and `IndexUI_client`; tower rewards against `TowerShared.towerConfig`.
 
 Current availability is not guaranteed by presence in the client. Expired event dates and the disabled World Boss flag are labeled; 28 Unsealed entries have an explicitly unverified current unlock route. Being present in the native obtainable-name set is an index flag, not a live reward confirmation. Dungeon source mapping does not establish Endless drop eligibility.
 

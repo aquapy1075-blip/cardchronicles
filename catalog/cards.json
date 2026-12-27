@@ -32,8 +32,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sunshower",
           "evidence": "CardData.WeatherPools.Sunshower",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -64,7 +64,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -95,7 +95,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -126,8 +126,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — 7th Captain",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -155,22 +155,22 @@
           "category": "Event",
           "detail": "Event: BattlepassS1",
           "evidence": "CardData.LimitedEvent.BattlepassS1",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Draconic Awakening (S3_DraconicAwakening) — tier 50, free",
           "evidence": "BattlepassConfig.Seasons.S3_DraconicAwakening.rewardOverrides.50",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Draconic Awakening (S1_DraconicAwakening) — tier 50, free",
           "evidence": "BattlepassConfig.Seasons.S1_DraconicAwakening.rewardOverrides.50",
           "note": "",
-          "status": "Season đã hết thời gian cấu hình"
+          "status": "Season past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -201,7 +201,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -227,7 +227,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -260,7 +260,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -284,8 +284,8 @@
           "category": "Weather",
           "detail": "Weather pool: Celestial'sDomain",
           "evidence": "CardData.WeatherPools.Celestial'sDomain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -316,7 +316,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -346,7 +346,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -373,7 +373,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -404,10 +404,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Ruins of the King's Tomb — Vault, giá cấu hình 75 token",
+          "detail": "Raid: Ruins of the King's Tomb — Vault, configured price: 75 token",
           "evidence": "RaidConfig.RAIDS.ruins; RaidShopConfig.CARDS.ruins",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -435,10 +435,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Ruins of the King's Tomb — Vault, giá cấu hình 50 token",
+          "detail": "Raid: Ruins of the King's Tomb — Vault, configured price: 50 token",
           "evidence": "RaidConfig.RAIDS.ruins; RaidShopConfig.CARDS.ruins",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -469,7 +469,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -497,15 +497,15 @@
           "category": "Event",
           "detail": "Event: WinterPass",
           "evidence": "CardData.LimitedEvent.WinterPass",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Winter Pass 2026 — tier 100, free",
           "evidence": "WinterPassConfig.Seasons.W2026_SaveChristmas.tiers[100]",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -536,7 +536,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -564,10 +564,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: King's Palace — Vault, giá cấu hình 100 token",
+          "detail": "Raid: King's Palace — Vault, configured price: 100 token",
           "evidence": "RaidConfig.RAIDS.kings_palace; RaidShopConfig.CARDS.kings_palace",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -598,7 +598,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -629,8 +629,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Bald Hero",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -657,7 +657,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -688,8 +688,8 @@
           "category": "Event",
           "detail": "Event: RELEASE EVENT",
           "evidence": "CardData.LimitedEvent.ReleaseEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -719,8 +719,8 @@
           "category": "Boss",
           "detail": "Boss Black Wizard — Tavern",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -751,8 +751,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Black Wizard",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -783,7 +783,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -807,8 +807,8 @@
           "category": "Weather",
           "detail": "Weather pool: BloodRain",
           "evidence": "CardData.WeatherPools.BloodRain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -839,7 +839,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -863,8 +863,8 @@
           "category": "Weather",
           "detail": "Weather pool: Graveyard",
           "evidence": "CardData.WeatherPools.Graveyard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -895,8 +895,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Blue Judas",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -924,8 +924,8 @@
           "category": "Event",
           "detail": "Event: WORLD CUP",
           "evidence": "CardData.LimitedEvent.WorldCup",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -956,7 +956,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -987,7 +987,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1018,8 +1018,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Camera Girl",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1049,7 +1049,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1080,7 +1080,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1111,8 +1111,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Celeb 17",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -1142,8 +1142,8 @@
           "category": "Boss",
           "detail": "Boss Chairzen — Wandenreich",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1174,8 +1174,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Chairzen",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1206,7 +1206,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1230,8 +1230,8 @@
           "category": "Weather",
           "detail": "Weather pool: Resurrected",
           "evidence": "CardData.WeatherPools.Resurrected",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1262,7 +1262,7 @@
           "detail": "Raid: King's Palace — boss Chimera King",
           "evidence": "RaidConfig.RAIDS.kings_palace; RaidShopConfig.CARDS.kings_palace",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1293,7 +1293,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1324,7 +1324,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1352,8 +1352,8 @@
           "category": "Event",
           "detail": "Event: PRETTY DERBY",
           "evidence": "CardData.LimitedEvent.PrettyDerby",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -1380,7 +1380,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -1414,7 +1414,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1445,8 +1445,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Control Devil",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1470,8 +1470,8 @@
           "category": "Weather",
           "detail": "Weather pool: Nebula",
           "evidence": "CardData.WeatherPools.Nebula",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1495,8 +1495,8 @@
           "category": "Weather",
           "detail": "Weather pool: Rain",
           "evidence": "CardData.WeatherPools.Rain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1527,7 +1527,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1554,7 +1554,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -1588,7 +1588,7 @@
           "detail": "Raid: Culling Games — boss Cursed Child",
           "evidence": "RaidConfig.RAIDS.culling_games; RaidShopConfig.CARDS.culling_games",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1619,7 +1619,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1643,8 +1643,8 @@
           "category": "Weather",
           "detail": "Weather pool: GreatCataclysm",
           "evidence": "CardData.WeatherPools.GreatCataclysm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1674,7 +1674,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1705,7 +1705,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1736,7 +1736,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1767,7 +1767,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1797,8 +1797,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: Demon Mage",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1828,8 +1828,8 @@
           "category": "Boss",
           "detail": "Boss Demon Prince — Fairy King Forest",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1860,8 +1860,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Demon Prince",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1885,8 +1885,8 @@
           "category": "Weather",
           "detail": "Weather pool: Novel",
           "evidence": "CardData.WeatherPools.Novel",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1917,8 +1917,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Demon Venerable",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1944,7 +1944,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -1971,8 +1971,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sandstorm",
           "evidence": "CardData.WeatherPools.Sandstorm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -1999,7 +1999,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -2030,15 +2030,15 @@
           "category": "Event",
           "detail": "Event: SaveChristmas",
           "evidence": "CardData.LimitedEvent.SaveChristmas",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Event Boss",
           "detail": "Save Christmas — Santa's Factory — Krampus summon / secretCard",
           "evidence": "SaveChristmasConfig.FACTORY.KRAMPUS.secretCard",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2066,8 +2066,8 @@
           "category": "Event",
           "detail": "Event: RAGE OF THE CONDEMNED",
           "evidence": "CardData.LimitedEvent.RageOfTheCondemned",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2098,7 +2098,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2129,7 +2129,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2160,7 +2160,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2191,8 +2191,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Dragon Monarch",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2222,8 +2222,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Dragon's Den — boss stage 2: Dragon Witch",
           "evidence": "DungeonConfig.DUNGEONS.DragonsDen; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2250,7 +2250,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -2284,7 +2284,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2315,7 +2315,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2346,8 +2346,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Elation Streamer",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2378,7 +2378,7 @@
           "detail": "Raid: Ruins of the King's Tomb — boss Elf Mimic",
           "evidence": "RaidConfig.RAIDS.ruins; RaidShopConfig.CARDS.ruins",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2406,8 +2406,8 @@
           "category": "Event",
           "detail": "Event: RAGE OF THE CONDEMNED",
           "evidence": "CardData.LimitedEvent.RageOfTheCondemned",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2435,22 +2435,22 @@
           "category": "Event",
           "detail": "Event: BattlepassS1",
           "evidence": "CardData.LimitedEvent.BattlepassS1",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Draconic Awakening (S3_DraconicAwakening) — tier 100, free",
           "evidence": "BattlepassConfig.Seasons.S3_DraconicAwakening.rewardOverrides.100",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Draconic Awakening (S1_DraconicAwakening) — tier 100, free",
           "evidence": "BattlepassConfig.Seasons.S1_DraconicAwakening.rewardOverrides.100",
           "note": "",
-          "status": "Season đã hết thời gian cấu hình"
+          "status": "Season past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2481,7 +2481,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2509,10 +2509,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Great Tomb of Nazarick — Vault, giá cấu hình 100 token",
+          "detail": "Raid: Great Tomb of Nazarick — Vault, configured price: 100 token",
           "evidence": "RaidConfig.RAIDS.nazarick; RaidShopConfig.CARDS.nazarick",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2543,7 +2543,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2574,7 +2574,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2605,8 +2605,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Fairy Tactician",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -2637,7 +2637,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2668,7 +2668,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2699,7 +2699,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2727,8 +2727,8 @@
           "category": "Event",
           "detail": "Event: THE END",
           "evidence": "CardData.LimitedEvent.TheEnd",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2754,7 +2754,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -2785,8 +2785,8 @@
           "category": "Event",
           "detail": "Event: WORLD CUP",
           "evidence": "CardData.LimitedEvent.WorldCup",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2810,8 +2810,8 @@
           "category": "Weather",
           "detail": "Weather pool: Inferno",
           "evidence": "CardData.WeatherPools.Inferno",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2835,8 +2835,8 @@
           "category": "Weather",
           "detail": "Weather pool: Graveyard",
           "evidence": "CardData.WeatherPools.Graveyard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2864,8 +2864,8 @@
           "category": "Event",
           "detail": "Event: RELEASE EVENT",
           "evidence": "CardData.LimitedEvent.ReleaseEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -2896,7 +2896,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2927,7 +2927,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -2958,8 +2958,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Flame Lord",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -2990,7 +2990,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3018,10 +3018,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Great Tomb of Nazarick — Vault, giá cấu hình 50 token",
+          "detail": "Raid: Great Tomb of Nazarick — Vault, configured price: 50 token",
           "evidence": "RaidConfig.RAIDS.nazarick; RaidShopConfig.CARDS.nazarick",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3052,7 +3052,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3076,8 +3076,8 @@
           "category": "Weather",
           "detail": "Weather pool: Blizzard",
           "evidence": "CardData.WeatherPools.Blizzard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3108,7 +3108,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3139,7 +3139,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3167,15 +3167,15 @@
           "category": "Event",
           "detail": "Event: WorldBoss",
           "evidence": "CardData.LimitedEvent.WorldBoss",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "World Boss",
           "detail": "World Boss event: Ghost of the Uchiha (madara_1)",
           "evidence": "WorldBossConfig.Events.madara_1.rewardCardId",
-          "note": "WorldBossConfig.Disabled = true tại snapshot; không coi là nguồn đang mở.",
-          "status": "World Boss đang disabled"
+          "note": "WorldBossConfig.Disabled = true in this snapshot; do not treat this as an active source.",
+          "status": "World Boss disabled"
         }
       ],
       "listedObtainableByClient": true,
@@ -3201,7 +3201,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -3234,7 +3234,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3264,7 +3264,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3292,8 +3292,8 @@
           "category": "Event",
           "detail": "Event: THE END",
           "evidence": "CardData.LimitedEvent.TheEnd",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -3324,7 +3324,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3355,8 +3355,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — God of Geo",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -3384,8 +3384,8 @@
           "category": "Event",
           "detail": "Event: WORLD CUP",
           "evidence": "CardData.LimitedEvent.WorldCup",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -3416,7 +3416,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3447,7 +3447,7 @@
           "detail": "Tower of Midas — capstone / floor 100",
           "evidence": "TowerShared.towerConfig; CardData.TowerCards",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3475,8 +3475,8 @@
           "category": "Event",
           "detail": "Event: PRETTY DERBY",
           "evidence": "CardData.LimitedEvent.PrettyDerby",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -3507,7 +3507,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3538,7 +3538,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3569,7 +3569,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3597,10 +3597,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: King's Palace — Vault, giá cấu hình 50 token",
+          "detail": "Raid: King's Palace — Vault, configured price: 50 token",
           "evidence": "RaidConfig.RAIDS.kings_palace; RaidShopConfig.CARDS.kings_palace",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3631,7 +3631,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3662,7 +3662,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3693,7 +3693,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3724,7 +3724,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3755,7 +3755,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3786,7 +3786,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3816,7 +3816,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3847,7 +3847,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3878,7 +3878,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3906,10 +3906,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: King's Palace — Vault, giá cấu hình 150 token",
+          "detail": "Raid: King's Palace — Vault, configured price: 150 token",
           "evidence": "RaidConfig.RAIDS.kings_palace; RaidShopConfig.CARDS.kings_palace",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3940,7 +3940,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -3971,7 +3971,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4002,8 +4002,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Hyuga Woman",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4027,8 +4027,8 @@
           "category": "Weather",
           "detail": "Weather pool: Blizzard",
           "evidence": "CardData.WeatherPools.Blizzard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4059,7 +4059,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4090,8 +4090,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Ice Captain",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4121,8 +4121,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Magical Leyline — boss stage 1: Ice Maiden",
           "evidence": "DungeonConfig.DUNGEONS.MagicalLeyline; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4153,7 +4153,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4180,7 +4180,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -4211,10 +4211,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Culling Games — Vault, giá cấu hình 75 token",
+          "detail": "Raid: Culling Games — Vault, configured price: 75 token",
           "evidence": "RaidConfig.RAIDS.culling_games; RaidShopConfig.CARDS.culling_games",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4245,7 +4245,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4271,7 +4271,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -4305,7 +4305,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4336,7 +4336,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4360,8 +4360,8 @@
           "category": "Weather",
           "detail": "Weather pool: BloodRain",
           "evidence": "CardData.WeatherPools.BloodRain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4392,7 +4392,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4423,8 +4423,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — King of Games",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4455,7 +4455,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4486,8 +4486,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — King of Knights",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4511,8 +4511,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sandstorm",
           "evidence": "CardData.WeatherPools.Sandstorm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4540,15 +4540,15 @@
           "category": "Event",
           "detail": "Event: SaveChristmas",
           "evidence": "CardData.LimitedEvent.SaveChristmas",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Event Boss",
           "detail": "Save Christmas — Santa's Factory — Krampus summon / card",
           "evidence": "SaveChristmasConfig.FACTORY.KRAMPUS.card",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4579,7 +4579,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4610,7 +4610,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4641,8 +4641,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Lancer",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -4673,7 +4673,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4697,8 +4697,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sunshower",
           "evidence": "CardData.WeatherPools.Sunshower",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4729,7 +4729,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4760,8 +4760,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Little Peacock",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4789,15 +4789,15 @@
           "category": "Event",
           "detail": "Event: WorldBoss",
           "evidence": "CardData.LimitedEvent.WorldBoss",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "World Boss",
           "detail": "World Boss event: Lord Of Eminence (cid_1)",
           "evidence": "WorldBossConfig.Events.cid_1.rewardCardId",
-          "note": "WorldBossConfig.Disabled = true tại snapshot; không coi là nguồn đang mở.",
-          "status": "World Boss đang disabled"
+          "note": "WorldBossConfig.Disabled = true in this snapshot; do not treat this as an active source.",
+          "status": "World Boss disabled"
         }
       ],
       "listedObtainableByClient": true,
@@ -4821,8 +4821,8 @@
           "category": "Weather",
           "detail": "Weather pool: Novel",
           "evidence": "CardData.WeatherPools.Novel",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4853,8 +4853,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Lord of Mysteries",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -4878,8 +4878,8 @@
           "category": "Weather",
           "detail": "Weather pool: Novel",
           "evidence": "CardData.WeatherPools.Novel",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4910,7 +4910,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4941,7 +4941,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -4972,7 +4972,7 @@
           "detail": "Tower of Arcane — capstone / floor 100",
           "evidence": "TowerShared.towerConfig; CardData.TowerCards",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5000,8 +5000,8 @@
           "category": "Event",
           "detail": "Event: PRETTY DERBY",
           "evidence": "CardData.LimitedEvent.PrettyDerby",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -5031,7 +5031,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5062,7 +5062,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5090,8 +5090,8 @@
           "category": "Event",
           "detail": "Event: COMMUNITY EVENT",
           "evidence": "CardData.LimitedEvent.CommunityEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -5121,8 +5121,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: Magma Admiral",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5153,7 +5153,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5184,7 +5184,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5214,7 +5214,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5244,8 +5244,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Magical Leyline — boss stage 3: Masterias Sol",
           "evidence": "DungeonConfig.DUNGEONS.MagicalLeyline; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5276,7 +5276,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5307,7 +5307,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5338,7 +5338,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5369,7 +5369,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5397,15 +5397,15 @@
           "category": "Event",
           "detail": "Event: WorldBoss",
           "evidence": "CardData.LimitedEvent.WorldBoss",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "World Boss",
           "detail": "World Boss event: Monkey King (jin_mori_1)",
           "evidence": "WorldBossConfig.Events.jin_mori_1.rewardCardId",
-          "note": "WorldBossConfig.Disabled = true tại snapshot; không coi là nguồn đang mở.",
-          "status": "World Boss đang disabled"
+          "note": "WorldBossConfig.Disabled = true in this snapshot; do not treat this as an active source.",
+          "status": "World Boss disabled"
         }
       ],
       "listedObtainableByClient": true,
@@ -5435,7 +5435,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5466,7 +5466,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5496,7 +5496,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5527,7 +5527,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5557,7 +5557,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5588,7 +5588,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5619,7 +5619,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5649,7 +5649,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5679,7 +5679,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5710,7 +5710,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5741,8 +5741,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Noir",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -5773,7 +5773,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5804,7 +5804,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5835,7 +5835,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5866,8 +5866,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Olden King",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -5891,8 +5891,8 @@
           "category": "Weather",
           "detail": "Weather pool: Celestial'sDomain",
           "evidence": "CardData.WeatherPools.Celestial'sDomain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5923,7 +5923,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -5954,8 +5954,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — One Eyed King",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -5983,15 +5983,15 @@
           "category": "Event",
           "detail": "Event: WorldBoss",
           "evidence": "CardData.LimitedEvent.WorldBoss",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "World Boss",
           "detail": "World Boss event: One Eyed Owl (eto_1)",
           "evidence": "WorldBossConfig.Events.eto_1.rewardCardId",
-          "note": "WorldBossConfig.Disabled = true tại snapshot; không coi là nguồn đang mở.",
-          "status": "World Boss đang disabled"
+          "note": "WorldBossConfig.Disabled = true in this snapshot; do not treat this as an active source.",
+          "status": "World Boss disabled"
         }
       ],
       "listedObtainableByClient": true,
@@ -6022,7 +6022,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6053,8 +6053,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Oppenheimer Girl",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -6085,7 +6085,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6116,7 +6116,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6147,8 +6147,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Pantera",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6179,7 +6179,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6210,8 +6210,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Partner Killer",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -6235,8 +6235,8 @@
           "category": "Weather",
           "detail": "Weather pool: Nebula",
           "evidence": "CardData.WeatherPools.Nebula",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6267,7 +6267,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6291,8 +6291,8 @@
           "category": "Weather",
           "detail": "Weather pool: Celestial'sDomain",
           "evidence": "CardData.WeatherPools.Celestial'sDomain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6320,15 +6320,15 @@
           "category": "Event",
           "detail": "Event: SaveChristmas",
           "evidence": "CardData.LimitedEvent.SaveChristmas",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Event Boss",
           "detail": "Save Christmas — Santa's Factory — Police Chief Elf",
           "evidence": "SaveChristmasConfig.FACTORY.ELVES",
-          "note": "Card reward của Elf; có cấu hình unlockPct và pity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Elf card reward; unlockPct and pity are defined in the configuration.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6359,7 +6359,7 @@
           "detail": "Tower of Neptune — capstone / floor 100",
           "evidence": "TowerShared.towerConfig; CardData.TowerCards",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6390,7 +6390,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6421,7 +6421,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6452,8 +6452,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Primera Espada",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6483,8 +6483,8 @@
           "category": "Boss",
           "detail": "Boss Primordial Demon — Tempest Federation",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6515,8 +6515,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Primordial Demon",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6547,7 +6547,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6578,7 +6578,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6609,7 +6609,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6636,7 +6636,7 @@
       "sources": [
         {
           "category": "Ability summon",
-          "detail": "Đơn vị được triệu hồi trong combat; không coi là card sưu tập thông thường",
+          "detail": "Combat summon — not treated as a regular collectible card",
           "evidence": "CardData.summons",
           "note": "",
           "status": "Combat summon"
@@ -6667,10 +6667,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Great Tomb of Nazarick — Vault, giá cấu hình 150 token",
+          "detail": "Raid: Great Tomb of Nazarick — Vault, configured price: 150 token",
           "evidence": "RaidConfig.RAIDS.nazarick; RaidShopConfig.CARDS.nazarick",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6701,7 +6701,7 @@
           "detail": "Raid: Wandenreich — boss Quincy King",
           "evidence": "RaidConfig.RAIDS.wandenreich; RaidShopConfig.CARDS.wandenreich",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6731,7 +6731,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6762,7 +6762,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6786,8 +6786,8 @@
           "category": "Weather",
           "detail": "Weather pool: Manga",
           "evidence": "CardData.WeatherPools.Manga",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6813,7 +6813,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -6840,8 +6840,8 @@
           "category": "Weather",
           "detail": "Weather pool: Inferno",
           "evidence": "CardData.WeatherPools.Inferno",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6872,7 +6872,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6903,7 +6903,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6934,8 +6934,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Reborn King",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6966,7 +6966,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -6997,8 +6997,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Red Judas",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -7029,7 +7029,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7060,7 +7060,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7091,7 +7091,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7122,7 +7122,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7153,7 +7153,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7183,7 +7183,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7214,7 +7214,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7245,7 +7245,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7276,8 +7276,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Saiyan Rivals",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -7301,8 +7301,8 @@
           "category": "Weather",
           "detail": "Weather pool: Inferno",
           "evidence": "CardData.WeatherPools.Inferno",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7326,8 +7326,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sandstorm",
           "evidence": "CardData.WeatherPools.Sandstorm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7351,8 +7351,8 @@
           "category": "Weather",
           "detail": "Weather pool: Rain",
           "evidence": "CardData.WeatherPools.Rain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7382,7 +7382,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7413,7 +7413,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7444,8 +7444,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Scarlet Eyes",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -7476,7 +7476,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7507,7 +7507,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7531,8 +7531,8 @@
           "category": "Weather",
           "detail": "Weather pool: GreatCataclysm",
           "evidence": "CardData.WeatherPools.GreatCataclysm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7560,8 +7560,8 @@
           "category": "Event",
           "detail": "Event: COMMUNITY EVENT",
           "evidence": "CardData.LimitedEvent.CommunityEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -7589,15 +7589,15 @@
           "category": "Event",
           "detail": "Event: SaveChristmas",
           "evidence": "CardData.LimitedEvent.SaveChristmas",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Event Boss",
           "detail": "Save Christmas — Santa's Factory — Serial Killer Elf",
           "evidence": "SaveChristmasConfig.FACTORY.ELVES",
-          "note": "Card reward của Elf; có cấu hình unlockPct và pity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Elf card reward; unlockPct and pity are defined in the configuration.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7628,7 +7628,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7659,7 +7659,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7690,7 +7690,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7721,7 +7721,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7752,8 +7752,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Sin of Greed",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -7783,8 +7783,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: Sin of Lust",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7815,7 +7815,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7846,8 +7846,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Sin of Sloth",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -7878,7 +7878,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7909,8 +7909,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Six Path",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7938,10 +7938,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Culling Games — Vault, giá cấu hình 100 token",
+          "detail": "Raid: Culling Games — Vault, configured price: 100 token",
           "evidence": "RaidConfig.RAIDS.culling_games; RaidShopConfig.CARDS.culling_games",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7969,10 +7969,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Ruins of the King's Tomb — Vault, giá cấu hình 100 token",
+          "detail": "Raid: Ruins of the King's Tomb — Vault, configured price: 100 token",
           "evidence": "RaidConfig.RAIDS.ruins; RaidShopConfig.CARDS.ruins",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -7996,8 +7996,8 @@
           "category": "Weather",
           "detail": "Weather pool: Resurrected",
           "evidence": "CardData.WeatherPools.Resurrected",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8028,7 +8028,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8059,7 +8059,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8083,8 +8083,8 @@
           "category": "Weather",
           "detail": "Weather pool: Blizzard",
           "evidence": "CardData.WeatherPools.Blizzard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8114,8 +8114,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: Sorcerer Hunter",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8146,15 +8146,15 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Sorcerer Hunter",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         },
         {
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Sorcerer Hunter",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8185,7 +8185,7 @@
           "detail": "Raid: Great Tomb of Nazarick — boss Sorcerer King",
           "evidence": "RaidConfig.RAIDS.nazarick; RaidShopConfig.CARDS.nazarick",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8216,7 +8216,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8246,7 +8246,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8276,7 +8276,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8300,8 +8300,8 @@
           "category": "Weather",
           "detail": "Weather pool: Nebula",
           "evidence": "CardData.WeatherPools.Nebula",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8332,7 +8332,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8358,7 +8358,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -8392,7 +8392,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8423,7 +8423,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8454,7 +8454,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8485,7 +8485,7 @@
           "detail": "Tutorial starter",
           "evidence": "CardData.TutorialStarters",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8516,7 +8516,7 @@
           "detail": "Tutorial starter",
           "evidence": "CardData.TutorialStarters",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8547,7 +8547,7 @@
           "detail": "Tutorial starter",
           "evidence": "CardData.TutorialStarters",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8578,7 +8578,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8609,7 +8609,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8640,7 +8640,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8671,7 +8671,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8701,8 +8701,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: Storm Dragon",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8733,7 +8733,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8764,8 +8764,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — String Warlord",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -8793,8 +8793,8 @@
           "category": "Event",
           "detail": "Event: CodeRewards",
           "evidence": "CardData.LimitedEvent.CodeRewards",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -8825,7 +8825,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8855,8 +8855,8 @@
           "category": "Boss",
           "detail": "Boss Strongest Man — Marineford",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8887,8 +8887,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Strongest Man",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8916,15 +8916,15 @@
           "category": "Event",
           "detail": "Event: BattlepassS2",
           "evidence": "CardData.LimitedEvent.BattlepassS2",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Overwhelming Presence (S2_OverwhelmingPresence) — tier 100, free",
           "evidence": "BattlepassConfig.Seasons.S2_OverwhelmingPresence.rewardOverrides.100",
           "note": "",
-          "status": "Season đã hết thời gian cấu hình"
+          "status": "Season past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -8948,8 +8948,8 @@
           "category": "Weather",
           "detail": "Weather pool: Sunshower",
           "evidence": "CardData.WeatherPools.Sunshower",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8973,8 +8973,8 @@
           "category": "Weather",
           "detail": "Weather pool: Resurrected",
           "evidence": "CardData.WeatherPools.Resurrected",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -8998,8 +8998,8 @@
           "category": "Weather",
           "detail": "Weather pool: Graveyard",
           "evidence": "CardData.WeatherPools.Graveyard",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9030,7 +9030,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9061,7 +9061,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9091,8 +9091,8 @@
           "category": "Boss",
           "detail": "Boss Teenage Sorcerer — Jujutsu High",
           "evidence": "CardData.bossCards; AscensionConfig.STORY_BOSSES",
-          "note": "Card boss được mở khóa qua tiến trình boss; chi tiết roll/drop phụ thuộc cơ chế trong game.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocked through boss progression; exact roll/drop behavior follows the in-game system.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9123,8 +9123,8 @@
           "category": "Unsealed",
           "detail": "Unsealed unlock — boss Teenage Sorcerer",
           "evidence": "UnsealedTrialConfig.BOSS_UNLOCK_ENTRIES; UnsealedCards.Owns/Roll",
-          "note": "Sau khi mở quyền Unsealed, UnsealedCards.Roll có thể chuyển các bản base thành Unsealed. Không suy ra tỉ lệ drop từ rarity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "After the Unsealed entitlement is unlocked, UnsealedCards.Roll can convert base copies into Unsealed copies. Rarity is not a boss drop rate.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9155,7 +9155,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9186,7 +9186,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9217,8 +9217,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Terrorbearer",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -9249,7 +9249,7 @@
           "detail": "Tower of Beginnings — capstone / floor 100",
           "evidence": "TowerShared.towerConfig; CardData.TowerCards",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9277,10 +9277,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Wandenreich — Vault, giá cấu hình 50 token",
+          "detail": "Raid: Wandenreich — Vault, configured price: 50 token",
           "evidence": "RaidConfig.RAIDS.wandenreich; RaidShopConfig.CARDS.wandenreich",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9308,10 +9308,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Culling Games — Vault, giá cấu hình 50 token",
+          "detail": "Raid: Culling Games — Vault, configured price: 50 token",
           "evidence": "RaidConfig.RAIDS.culling_games; RaidShopConfig.CARDS.culling_games",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9335,8 +9335,8 @@
           "category": "Weather",
           "detail": "Weather pool: GreatCataclysm",
           "evidence": "CardData.WeatherPools.GreatCataclysm",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9367,7 +9367,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9395,8 +9395,8 @@
           "category": "Event",
           "detail": "Event: RELEASE EVENT",
           "evidence": "CardData.LimitedEvent.ReleaseEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -9424,15 +9424,15 @@
           "category": "Event",
           "detail": "Event: BattlepassS2",
           "evidence": "CardData.LimitedEvent.BattlepassS2",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Battlepass: Overwhelming Presence (S2_OverwhelmingPresence) — tier 50, free",
           "evidence": "BattlepassConfig.Seasons.S2_OverwhelmingPresence.rewardOverrides.50",
           "note": "",
-          "status": "Season đã hết thời gian cấu hình"
+          "status": "Season past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -9463,7 +9463,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9487,8 +9487,8 @@
           "category": "Weather",
           "detail": "Weather pool: Manga",
           "evidence": "CardData.WeatherPools.Manga",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9516,10 +9516,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Wandenreich — Vault, giá cấu hình 75 token",
+          "detail": "Raid: Wandenreich — Vault, configured price: 75 token",
           "evidence": "RaidConfig.RAIDS.wandenreich; RaidShopConfig.CARDS.wandenreich",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9550,8 +9550,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — The Miracle",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -9582,7 +9582,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9612,8 +9612,8 @@
           "category": "Hidden Boss",
           "detail": "Hidden Boss: The Overdose",
           "evidence": "CardData.hiddenBosses",
-          "note": "Xác nhận loại Hidden Boss; vị trí map chưa được đối chiếu trong danh mục này.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Hidden Boss classification confirmed; map location has not been verified for this catalog.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9644,7 +9644,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9675,7 +9675,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9706,8 +9706,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — The Phoenix",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -9737,8 +9737,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Dragon's Den — boss stage 1: The Reaper",
           "evidence": "DungeonConfig.DUNGEONS.DragonsDen; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9766,8 +9766,8 @@
           "category": "Event",
           "detail": "Event: RAGE OF THE CONDEMNED",
           "evidence": "CardData.LimitedEvent.RageOfTheCondemned",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -9798,7 +9798,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9829,8 +9829,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — The Vandal",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -9858,8 +9858,8 @@
           "category": "Event",
           "detail": "Event: COMMUNITY EVENT",
           "evidence": "CardData.LimitedEvent.CommunityEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event pool; availability follows the game schedule"
         }
       ],
       "listedObtainableByClient": true,
@@ -9887,10 +9887,10 @@
       "sources": [
         {
           "category": "Raid",
-          "detail": "Raid: Wandenreich — Vault, giá cấu hình 100 token",
+          "detail": "Raid: Wandenreich — Vault, configured price: 100 token",
           "evidence": "RaidConfig.RAIDS.wandenreich; RaidShopConfig.CARDS.wandenreich",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9921,7 +9921,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9949,15 +9949,15 @@
           "category": "Event",
           "detail": "Event: WinterPass",
           "evidence": "CardData.LimitedEvent.WinterPass",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Battlepass",
           "detail": "Winter Pass 2026 — tier 50, free",
           "evidence": "WinterPassConfig.Seasons.W2026_SaveChristmas.tiers[50]",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -9987,8 +9987,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Magical Leyline — boss stage 2: Thorzeus Virgo",
           "evidence": "DungeonConfig.DUNGEONS.MagicalLeyline; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10019,7 +10019,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10050,8 +10050,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Titania",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -10082,7 +10082,7 @@
           "detail": "Game Pack",
           "evidence": "CardData.animeGame; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10112,7 +10112,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10143,7 +10143,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10174,8 +10174,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Tyrant Of Destruction",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -10206,7 +10206,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10237,7 +10237,7 @@
           "detail": "Tower of Scorched Earth — capstone / floor 100",
           "evidence": "TowerShared.towerConfig; CardData.TowerCards",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10265,8 +10265,8 @@
           "category": "Event",
           "detail": "Event: THE END",
           "evidence": "CardData.LimitedEvent.TheEnd",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -10297,7 +10297,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10325,8 +10325,8 @@
           "category": "Event",
           "detail": "Event: RELEASE EVENT",
           "evidence": "CardData.LimitedEvent.ReleaseEvent",
-          "note": "Có trong pool event; thao tác nhận chi tiết chưa xác minh.",
-          "status": "Event đã hết thời gian cấu hình"
+          "note": "Listed in the event pool; exact acquisition steps have not been verified.",
+          "status": "Event past its configured end date"
         }
       ],
       "listedObtainableByClient": true,
@@ -10350,8 +10350,8 @@
           "category": "Weather",
           "detail": "Weather pool: BloodRain",
           "evidence": "CardData.WeatherPools.BloodRain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10382,8 +10382,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Vampire Woman",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -10414,7 +10414,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10438,8 +10438,8 @@
           "category": "Weather",
           "detail": "Weather pool: Rain",
           "evidence": "CardData.WeatherPools.Rain",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10470,7 +10470,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10501,8 +10501,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — Water Swordsman",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10533,7 +10533,7 @@
           "detail": "Monochrome Pack",
           "evidence": "CardData.monochrome; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10564,8 +10564,8 @@
           "category": "Unsealed",
           "detail": "Sealed / Unsealed Trial — White Falcon",
           "evidence": "UnsealedTrialConfig.TRIAL_ENTRIES",
-          "note": "Cơ chế mở quyền Unsealed của card gốc; card Unsealed và card base được liệt kê riêng.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Unlocks the base card's Unsealed entitlement. Base and Unsealed cards are listed separately.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10589,8 +10589,8 @@
           "category": "Weather",
           "detail": "Weather pool: Manga",
           "evidence": "CardData.WeatherPools.Manga",
-          "note": "Card thuộc pool weather này; không phải tên pack thường.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Belongs to this weather pool, not a regular pack.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10621,7 +10621,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10652,7 +10652,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10682,8 +10682,8 @@
           "category": "Dungeon",
           "detail": "Dungeon: Dragon's Den — boss stage 3: Winged Monarch",
           "evidence": "DungeonConfig.DUNGEONS.DragonsDen; CardData.DungeonBoss",
-          "note": "Nguồn Dungeon đã đối chiếu; không dùng dữ liệu này để suy ra drop trong Endless.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Dungeon source cross-checked; this does not establish drop eligibility in Endless.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10714,7 +10714,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10745,7 +10745,7 @@
           "detail": "Villain Pack",
           "evidence": "CardData.villain; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10776,7 +10776,7 @@
           "detail": "Tag Team Pack",
           "evidence": "CardData.tagteam; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10802,7 +10802,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -10833,15 +10833,15 @@
           "category": "Event",
           "detail": "Event: SaveChristmas",
           "evidence": "CardData.LimitedEvent.SaveChristmas",
-          "note": "Xem nguồn chi tiết bổ sung bên dưới nếu có.",
-          "status": "Pool event; lịch mở tùy game"
+          "note": "See additional source details below where available.",
+          "status": "Event pool; availability follows the game schedule"
         },
         {
           "category": "Event Boss",
           "detail": "Save Christmas — Santa's Factory — Yandere Elf",
           "evidence": "SaveChristmasConfig.FACTORY.ELVES",
-          "note": "Card reward của Elf; có cấu hình unlockPct và pity.",
-          "status": "Nguồn đã đối chiếu"
+          "note": "Elf card reward; unlockPct and pity are defined in the configuration.",
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10872,7 +10872,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -10903,8 +10903,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Yellow Flash",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Đã bị loại khỏi Sealed Trial hiện tại. Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Removed from the current Sealed Trial rotation. Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
@@ -10930,7 +10930,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -10959,7 +10959,7 @@
       "sources": [
         {
           "category": "Dev / Custom",
-          "detail": "Dev / custom card — không coi là card farm thông thường",
+          "detail": "Dev / custom card — not treated as a regular farmable card",
           "evidence": "CardData.devCards",
           "note": "",
           "status": "Dev / custom"
@@ -10993,7 +10993,7 @@
           "detail": "Default Pack",
           "evidence": "CardData.default; PacksUI_client / IndexUI_client",
           "note": "",
-          "status": "Nguồn đã đối chiếu"
+          "status": "Source cross-checked"
         }
       ],
       "listedObtainableByClient": true,
@@ -11024,8 +11024,8 @@
           "category": "Unsealed",
           "detail": "Unsealed variant — Zenin Woman",
           "evidence": "CardData.unsealedSeries; UnsealedTrialConfig.ALL_SKIN_UNLOCK_ENTRIES / RETIRED_UNSEALED_IDS",
-          "note": "Có định nghĩa trong bảng Unsealed/skin unlock; đường mở mới hiện tại chưa xác minh.",
-          "status": "Cần xác minh đường mở hiện tại"
+          "note": "Defined in the Unsealed/skin unlock tables; the current route for a new unlock is not verified.",
+          "status": "Current unlock route needs verification"
         }
       ],
       "listedObtainableByClient": true,
