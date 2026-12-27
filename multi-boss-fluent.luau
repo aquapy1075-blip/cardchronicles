@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.4"
+local SCRIPT_VERSION = "1.5"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -36,6 +36,7 @@ local eventTab = window:AddTab({Title = "Event Bosses", Icon = "snowflake"})
 local logTab = window:AddTab({Title = "Status", Icon = "list"})
 local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
 local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
+local dungeonTab = window:AddTab({Title = "Dungeon", Icon = "castle"})
 local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 local rows = {
@@ -82,6 +83,7 @@ local message = "Ready. Select bosses and their borders before enabling Auto Bos
 local connections = {}
 local cleanupTasks = {}
 local expedition: any = {enabled = false, weatherOnly = true, weathers = {}, note = "Off", queue = {}, claimed = 0, restarted = 0}
+local dungeonAutomation: any = {enabled = false, ownsCombat = false}
 local bossTickets: any = {enabled = false, used = 0, nextAt = 0, note = "Off"}
 local infiniteTools: any = {enabled = false, minFloor = 100, weathers = {}, note = "Off", slots = {}}
 local weatherTools: any = {rows = {}, dropdowns = {}, sort = "Rarity tier", webhook = false, notify = {}, url = "", note = "Off", sent = {}}
@@ -113,6 +115,7 @@ local function status()
     end
     return {version = SCRIPT_VERSION, enabled = enabled, pending = pending and pending.folder,
         message = message, wins = wins, losses = losses, bosses = list,
+        dungeon = dungeonAutomation.status and dungeonAutomation.status() or {enabled = false},
         sealed = {enabled = sealed.selected, smart = sealed.smart, note = sealed.note, mode = sealed.mode,
             boss = sealed.data and sealed.data.displayName,
             cooldown = math.max(0, math.ceil(sealed.cooldownUntil - os.clock())),
@@ -1193,6 +1196,742 @@ settingsTab:AddParagraph({
     Content = "Saves Auto Boss ON/OFF, boss selections, borders, weather filters, Gift ESP, theme and menu key for this account.\nThe latest auto-saved config restores on execution, including Auto Boss."
 })
 local saveManager
+do
+    local policy = (function()
+-- BEGIN DUNGEON POLICY
+-- Pure dungeon decisions. Embedded into multi-boss-fluent.luau by tools/sync-dungeon.py.
+local P = {}
+local borders = {Base = 0, Gold = 1, Magmatic = 2, Abyssal = 3, Mystic = 4, Chronicle = 5}
+local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
+    ["Blood Reaper"] = 285, ["Golden Girl"] = 280, ["Chairzen"] = 270,
+    ["Dragon Witch"] = 270, ["The First Emperor"] = 265, ["Reborn King"] = 255 }
+local rearRatings = { ["Kessoku Guitarists"] = 310, ["Cinderella Gray"] = 300,
+    ["Guardian Of Secrets"] = 295, ["Mother Shadow"] = 270,
+    ["Celeb 17"] = 245, ["Celeb 17 (Unsealed)"] = 245 }
+local supportRatings = { ["Witch of Envy"] = 310, ["Magic Library"] = 295,
+    ["Ninja Mice"] = 280, ["Cavalry Captain"] = 265, ["Calligraphy Brush"] = 250 }
+local function norm(s) return tostring(s or ""):lower():gsub("^%s+", ""):gsub("%s+$", "") end
+function P.priorityList(text)
+    local result = {}
+    local rank = 0
+    for name in tostring(text or ""):gmatch("[^,\n]+") do
+        local key = norm(name)
+        if key ~= "" and not result[key] then result[key] = math.max(230, 330 - rank * 10); rank += 1 end
+    end
+    return result
+end
+function P.recordBattleResult(history, battle, won)
+    if type(won) ~= "boolean" or not battle or history.seen[battle.key] then return false end
+    history.seen[battle.key] = true
+    history.battles = (history.battles or 0) + 1
+    table.insert(history.recent, {key = battle.key, won = won, dungeon = battle.dungeon,
+        stage = battle.stage, encounter = battle.encounter, level = battle.level,
+        team = battle.team, fates = battle.fates, cards = battle.cards,
+        livesBefore = battle.lives, livesAfter = battle.livesAfter,
+        deckAfter = battle.deckAfter, supportsAfter = battle.supportsAfter})
+    while #history.recent > 50 do table.remove(history.recent, 1) end
+    -- Bound persisted deduplication; recent battle keys are enough to reconcile a reload.
+    if history.battles % 100 == 0 then
+        table.clear(history.seen)
+        for _, row in ipairs(history.recent) do history.seen[row.key] = true end
+    end
+    return true
+end
+function P.definition(card, defs)
+    if type(card) ~= "table" then card = {id = card} end
+    return defs[tonumber(card.id)] or defs[tostring(card.id)] or card
+end
+function P.rear(card, defs)
+    local d = P.definition(card, defs)
+    if d.type == "Support" or card.kind == "sup" then return false end
+    if rearRatings[d.name] then return true end
+    local desc = norm(d.abilityDesc)
+    return desc:find("before every ally turn", 1, true) ~= nil
+        or ((desc:find("off field", 1, true) or desc:find("off-field", 1, true))
+            and (desc:find("ally", 1, true) or desc:find("allies", 1, true))) ~= nil
+end
+function P.border(card)
+    return math.clamp(math.max(tonumber(card.up) or 0, borders[card.border or "Base"] or 0), 0, 5)
+end
+function P.score(card, defs, opts, deck, includeHP)
+    local d = P.definition(card, defs)
+    local support = card.kind == "sup" or d.type == "Support"
+    local helper = not support and P.rear(card, defs)
+    local text = norm(d.abilityDesc)
+    local score = 100
+    -- Modest fallback bonuses are heuristics, not a claim of a verified tier list.
+    for _, term in ipairs({"heal", "revive", "shield", "damage reduction", "lifesteal", "stun", "all enemies"}) do
+        if text:find(term, 1, true) then score += 15 end
+    end
+    score = (if support then supportRatings[d.name] else if helper then rearRatings[d.name] else carryRatings[d.name]) or score
+    local custom = if support then opts.supportPriority else if helper then opts.rearPriority else opts.carryPriority
+    local override = P.priorityList(custom)[norm(d.name)]
+    score = override or score
+    score *= 1 + P.border(card) * 0.15
+    if includeHP then
+        if card.dead == true or (tonumber(card.hp) or 1) <= 0 then return -1 end
+        score *= 0.6 + 0.4 * math.clamp(tonumber(card.hp) or 1, 0, 1)
+    end
+    if deck then
+        local same, helpers = 0, 0
+        for _, c in ipairs(deck) do
+            if tostring(c.id) == tostring(card.id) then same += 1 end
+            if P.rear(c, defs) then helpers += 1 end
+        end
+        score /= 1 + same * (if helper then 0.8 else 0.3)
+        if helper and helpers >= (opts.rearSlots or 1) then score *= 0.7 end
+    end
+    return score
+end
+function P.fateSlot(run, opts)
+    for _, key in ipairs({"feature", "pack", "weather"}) do
+        local selected = opts.fates and opts.fates[key] or {}
+        local has = false
+        for _, on in pairs(selected) do if on then has = true; break end end
+        if has and not selected[(run.slots or {})[key]] then return key end
+    end
+    return nil
+end
+function P.team(run, defs, opts, boss)
+    local combat, rear, supports = {}, {}, {}
+    for i, c in ipairs(run.deck or {}) do
+        if c.dead ~= true and (tonumber(c.hp) or 1) > 0 then
+            local list = if P.rear(c, defs) then rear else combat
+            table.insert(list, {i = i, c = c, score = P.score(c, defs, opts, nil, true)})
+        end
+    end
+    local function best(a, b) return a.score == b.score and a.i < b.i or a.score > b.score end
+    table.sort(combat, best); table.sort(rear, best)
+    local chosen = {}
+    local reserve = math.min(opts.rearSlots or 1, #rear, 4)
+    local take = math.min(5 - reserve, #combat)
+    for i = 1, take do table.insert(chosen, combat[i]) end
+    for i = 1, math.min(5 - #chosen, #rear) do table.insert(chosen, rear[i]) end
+    -- If there were not enough rear helpers, fill the remaining slots with live attackers.
+    for i = take + 1, #combat do
+        if #chosen >= 5 then break end
+        local c = combat[i]
+        local exists = false
+        for _, v in ipairs(chosen) do if v.i == c.i then exists = true end end
+        if not exists then table.insert(chosen, c) end
+    end
+    table.sort(chosen, function(a, b)
+        local ar, br = P.rear(a.c, defs), P.rear(b.c, defs)
+        if ar ~= br then return not ar end
+        if ar then return best(a, b) end
+        if not boss then
+            local function opener(c)
+                local n = P.definition(c, defs).name
+                return n == "The Struggler" or n == "Chimera King"
+            end
+            local ao, bo = opener(a.c), opener(b.c)
+            if ao ~= bo then return ao end
+        end
+        if a.score == b.score then return a.i < b.i end
+        return if boss then a.score > b.score else a.score < b.score
+    end)
+    for i, c in ipairs(run.supDeck or {}) do
+        if c.dead ~= true then table.insert(supports, {i = i, score = P.score(c, defs, opts)}) end
+    end
+    table.sort(supports, best)
+    local targets = table.clone(chosen)
+    table.sort(targets, function(a, b)
+        local ar, br = P.rear(a.c, defs), P.rear(b.c, defs)
+        if ar ~= br then return not ar end
+        return best(a, b)
+    end)
+    local payload = {atk = {0, 0, 0, 0, 0}, sup = {}}
+    for i, v in ipairs(chosen) do payload.atk[i] = v.i end
+    for i, support in ipairs(supports) do
+        if not targets[i] then break end
+        for slot, v in ipairs(chosen) do
+            if v.i == targets[i].i then payload.sup[slot] = support.i; break end
+        end
+    end
+    return payload
+end
+function P.sameTeam(a, b)
+    a, b = a or {}, b or {}
+    for i = 1, 5 do
+        if (tonumber((a.atk or {})[i]) or 0) ~= (tonumber((b.atk or {})[i]) or 0) then return false end
+        if (tonumber((a.sup or {})[i] or (a.sup or {})[tostring(i)]) or 0)
+            ~= (tonumber((b.sup or {})[i] or (b.sup or {})[tostring(i)]) or 0) then return false end
+    end
+    return true
+end
+function P.pick(offer, run, defs, opts, support)
+    local deck = if support then run.supDeck or {} else run.deck or {}
+    local cap = tonumber(if support then run.supDeckCap else run.deckCap) or 10
+    local helpers, attackers = 0, 0
+    if not support then
+        for _, c in ipairs(deck) do
+            if P.rear(c, defs) then helpers += 1 else attackers += 1 end
+        end
+    end
+    local needRear = not support and attackers > 0 and helpers < (opts.rearSlots or 1)
+    local needCarry = not support and #deck > 0 and attackers == 0
+    local neededIdx, neededScore, neededCard
+    local bestIdx, bestScore, bestCard
+    for i, raw in ipairs(offer.offers or {}) do
+        local card = if type(raw) == "table" then table.clone(raw) else {id = raw}
+        card.kind = if support then "sup" else "atk"
+        card.border = card.border or (offer.borders or {})[i] or (if support then "Abyssal" else "Base")
+        local score = P.score(card, defs, opts, deck)
+        if not bestScore or score > bestScore then bestIdx, bestScore, bestCard = i, score, card end
+        if ((needRear and P.rear(card, defs)) or (needCarry and not P.rear(card, defs)))
+            and (not neededScore or score > neededScore) then neededIdx, neededScore, neededCard = i, score, card end
+    end
+    if neededIdx then bestIdx, bestScore, bestCard = neededIdx, neededScore, neededCard end
+    if not bestIdx then return nil, "No readable card offers" end
+    local payload = {offerId = offer.offerId, option = bestIdx}
+    if #deck >= cap then
+        local replace, lowest
+        for i, c in ipairs(deck) do
+            if (support or (P.border(c) == 0 and not P.rear(c, defs))) then
+                local score = P.score(c, defs, opts)
+                if not lowest or score < lowest then replace, lowest = i, score end
+            end
+        end
+        if not replace or (not neededIdx and bestScore <= lowest) then
+            payload.option = 0
+            return payload, "Skip: keep upgraded cards and rear helpers"
+        end
+        payload.replaceIdx = replace
+    end
+    return payload, (if neededIdx then if needRear then "Fill rear helper slot: " else "Fill carry slot: " else "Pick ")
+        .. tostring(P.definition(bestCard, defs).name or bestCard.id)
+        .. " | ability / border / team role"
+end
+function P.path(run)
+    local nodes, memo, visiting = run.nodes or {}, {}, {}
+    local function evaluate(id, depth)
+        if memo[id] then return memo[id] end
+        if visiting[id] or depth > 30 then return {-1, -999, -999} end
+        local n = nodes[id]
+        if not n then return {-1, -999, -999} end
+        if n.t == "boss" then return {0, 0, 0} end
+        visiting[id] = true
+        local best = {-1, -999, -999}
+        local edges = n.edges or {}
+        local function better(a, b)
+            for i = 1, 3 do if a[i] ~= b[i] then return a[i] > b[i] end end
+            return false
+        end
+        for _, nextId in ipairs(edges) do
+            local rest = evaluate(nextId, depth + 1)
+            local shopBeforeBoss = n.t == "shop" and nodes[nextId] and nodes[nextId].t == "boss"
+            local score = {math.max(rest[1], if shopBeforeBoss then 1 else 0),
+                rest[2] - (if n.t == "elite" then 1 else 0),
+                rest[3] + (if n.t == "mystery" then 2 else if n.t == "shop" or n.t == "rest" then 1 else 0)}
+            if better(score, best) then best = score end
+        end
+        visiting[id] = nil; memo[id] = best
+        return best
+    end
+    local bestId, bestScore
+    for _, id in ipairs(run.reachable or {}) do
+        local s = evaluate(id, 0)
+        local better = not bestScore
+        if bestScore then
+            for i = 1, 3 do if s[i] ~= bestScore[i] then better = s[i] > bestScore[i]; break end end
+        end
+        if better then bestId, bestScore = id, s end
+    end
+    return bestId
+end
+function P.shop(run, config)
+    local buys, coins = (run.shop or {}).buys or {}, tonumber(run.coins) or 0
+    local function can(key, cap)
+        local item = (config.SHOP_ITEMS or {})[key]
+        local cost = if type(item) == "table" then tonumber(item.cost or item.price) else tonumber(item)
+        return cost and cost > 0 and coins >= cost and (not cap or (tonumber(buys[key]) or 0) < cap)
+    end
+    if can("support", 2) then return "support" end
+    local hurt = false
+    for _, c in ipairs(run.deck or {}) do if c.dead == true or (tonumber(c.hp) or 1) < 1 then hurt = true end end
+    if hurt and can("respite") then return "respite" end
+    local lastStage = tonumber(run.endAt)
+    if lastStage and lastStage > 0 then lastStage -= 1 end
+    if not lastStage or lastStage <= 0 then lastStage = if not run.endless then config.STAGES or 3 else nil end
+    if lastStage and (tonumber(run.stage) or 1) >= lastStage and can("buff", config.BUFF_BUY_CAP or 8) then return "buff" end
+    return nil
+end
+function P.plan(state, opts, defs, config, memory)
+    if type(state) ~= "table" or state.enabled ~= true or state.ready == false then return nil, "Dungeon not ready" end
+    local run = state.run
+    local function action(key, args, note) return {key = key, args = args or {}, note = note} end
+    if not run then
+        if opts.protect and ((tonumber(state.attempts) or -1) ~= 0 or state.endlessNext ~= true or state.attemptsInfinite == true) then
+            return nil, "Daily attempts protected: waiting for Endless (" .. tostring(state.attempts or "?") .. " left)"
+        end
+        for _, d in ipairs(state.dungeons or {}) do
+            if d.key == opts.dungeon and d.unlocked == true then return action("DungeonEnter", {d.key}, "Start " .. d.displayName) end
+        end
+        return nil, "Selected dungeon is locked or unavailable"
+    end
+    if run.inFight then return nil, "Dungeon battle in progress" end
+    if run.concluded then
+        if (tonumber(state.pendingGen) or 0) > 0 then return action("DungeonClaimGen", {}, "Claim earned generation") end
+        return action("DungeonAckEnd", {}, "Finish run; continue automatically")
+    end
+    local endAt = math.clamp(math.floor(tonumber(opts.endAt) or 0), 0, 9999)
+    if endAt > 0 and (tonumber(run.stage) or 0) >= endAt then
+        return action("DungeonAbandon", {}, "End on entering stage " .. endAt .. "; keep earned rewards")
+    end
+    if run.pendingReward then
+        local target, highest
+        for i, c in ipairs(run.deck or {}) do
+            if (tonumber(c.up) or 0) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
+                local score = P.score(c, defs, opts)
+                if not highest or score > highest then target, highest = i, score end
+            end
+        end
+        return action("DungeonRewardPick", {{option = "upgrade", target = target}}, "Upgrade highest-rated card")
+    end
+    if type(run.pendingHand) == "table" then
+        local payload, note = P.pick(run.pendingHand, run, defs, opts, run.pendingHand.kind == "sup")
+        if not payload then return nil, note end
+        return action("DungeonHandPick", {payload}, note)
+    end
+    if run.draft and (tonumber(run.draft.remaining) or 0) > 0 then
+        if #(run.deck or {}) == 0 and run.slots and run.slotRerollUsed ~= true then
+            local slot = P.fateSlot(run, opts)
+            if slot then return action("DungeonSlotReroll", {slot}, "Free Fate reroll: " .. slot) end
+        end
+        local payload, note = P.pick(run.draft, run, defs, opts, false)
+        if not payload then return nil, note end
+        return action("DungeonDraftPick", {payload}, note)
+    end
+    local current = run.current and (run.nodes or {})[run.current]
+    if current and current.t == "mystery" and #(run.reachable or {}) == 0 then
+        if current.outcome == "fortuna" then
+            local slot = P.fateSlot(run, opts)
+            return action("DungeonMysteryAction", {if slot then {action = "reroll", slot = slot} else {action = "skip"}},
+                if slot then "Fortuna: reroll " .. slot else "Fortuna: keep preferred Fates")
+        elseif current.outcome == "pandora" then
+            return action("DungeonMysteryAction", {{action = "skip"}}, "Pandora: preserve drafted cards")
+        end
+    end
+    if current and current.t == "rest" and current.used ~= true then
+        return action("DungeonRestPick", {{option = "team"}}, "Rest: heal team")
+    end
+    if type(run.shop) == "table" then
+        local shopRun = table.clone(run); shopRun.endAt = endAt
+        local item = P.shop(shopRun, config)
+        if item then return action("DungeonShopBuy", {item, 0}, "Merchant: " .. item) end
+    end
+    local nodeId = P.path(run)
+    if not nodeId then return nil, "Waiting for reachable nodes / server update" end
+    local node = (run.nodes or {})[nodeId]
+    if not node then return nil, "Unreadable dungeon node" end
+    if node.t == "normal" or node.t == "elite" or node.t == "boss" or node.t == "mystery" then
+        local team = P.team(run, defs, opts, node.t == "boss")
+        if team.atk[1] == 0 then return nil, "No living attack cards; manual recovery required" end
+        if not P.sameTeam(team, run.team) then return action("DungeonSetTeam", {team}, "Rebuild team: carry + rear helpers + attached supports") end
+    end
+    local difficulty = math.clamp(tonumber(opts.bossLevel) or 5, 1, 5)
+    if memory.bossCaps and memory.bossCaps[run.stage or 1] then difficulty = math.min(difficulty, memory.bossCaps[run.stage or 1]) end
+    local payload = {nodeId = nodeId}
+    if node.t == "boss" then payload.difficulty = difficulty end
+    return action("DungeonNodeSelect", {payload}, "Choose " .. node.t .. (if node.t == "boss" then " level " .. difficulty else ""))
+end
+return P
+-- END DUNGEON POLICY
+    end)()
+    local initialize = (function()
+-- BEGIN DUNGEON RUNTIME
+-- Embedded into the standalone script. All server writes use a fixed dungeon-only allowlist.
+return function(ctx)
+    local P, tab, packets = ctx.policy, ctx.tab, ctx.packets
+    local http = game:GetService("HttpService")
+    local config = require(ctx.shared.DungeonConfig)
+    local defs = require(ctx.shared.CardData).CardsById
+    local native = require(ctx.modules.DungeonUI_client)
+    local api = native._P1Api
+    assert(type(api) == "table" and type(api.invoke) == "function", "Dungeon client API unavailable")
+    local state = {enabled = false, ownsCombat = false, note = "Off", actions = 0,
+        settings = {protect = true, travel = true, record = true, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5, rearSlots = 1,
+            fates = {feature = {}, pack = {}, weather = {}},
+            carryPriority = "Chimera King, The Struggler, Blood Reaper, Golden Girl",
+            rearPriority = "Kessoku Guitarists, Cinderella Gray, Guardian Of Secrets, Mother Shadow",
+            supportPriority = "Witch of Envy, Magic Library, Ninja Mice, Cavalry Captain, Calligraphy Brush"}}
+    local function emptyHistory()
+        return {schema = 1, scriptVersion = ctx.version, build = game.PlaceVersion,
+            placeId = game.PlaceId, seen = {}, recent = {}, decisions = {}, definitions = {}, battles = 0}
+    end
+    local history = emptyHistory()
+    local folder = "CardChronicles/MultiBoss/" .. tostring(ctx.player.UserId)
+    local path = folder .. "/dungeon-history.json"
+    local memory = {bossCaps = {}}
+    local revision, nextAt, lastPull, lastOpen = 0, 0, -100, -100
+    local lastFingerprint, repeats, uncertain = nil, 0, nil
+    local travelled, lastRender, lastRendered = false, -100, nil
+    local options = {}
+    local summary, historySummary
+    local allow = {DungeonEnter = true, DungeonSlotReroll = true, DungeonDraftPick = true,
+        DungeonSetTeam = true, DungeonNodeSelect = true, DungeonRewardPick = true,
+        DungeonShopBuy = true, DungeonMysteryAction = true, DungeonRestPick = true,
+        DungeonHandPick = true, DungeonAckEnd = true, DungeonClaimGen = true, DungeonAbandon = true}
+    local function live() return ctx.alive() end
+    local function saveHistory(force)
+        if not state.settings.record and not force then return false end
+        if type(writefile) ~= "function" or type(makefolder) ~= "function" then
+            state.storage = "History is session-only: executor file access unavailable"; return false
+        end
+        local ok, err = pcall(function()
+            for _, dir in ipairs({"CardChronicles", "CardChronicles/MultiBoss", folder}) do
+                if not isfolder(dir) then makefolder(dir) end
+            end
+            local encoded = http:JSONEncode(history)
+            while #encoded > 1500000 and #history.decisions > 0 do
+                table.remove(history.decisions, 1); encoded = http:JSONEncode(history)
+            end
+            writefile(path, encoded)
+        end)
+        state.storage = if ok then "History saved for this account" else "History save failed: " .. tostring(err)
+        return ok
+    end
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local ok, data = pcall(function() return isfile(path) and http:JSONDecode(readfile(path)) end)
+        if ok and type(data) == "table" and data.schema == 1 and data.build == game.PlaceVersion
+            and type(data.definitions) == "table" and type(data.decisions) == "table"
+            and type(data.seen) == "table" and type(data.recent) == "table" then
+            history = data
+        end
+    end
+    local function render(force)
+        if not live() or not summary or (not force and os.clock() - lastRender < 1) then return end
+        lastRender = os.clock()
+        local s, run = state.server or {}, state.server and state.server.run
+        local text = state.note .. "\nDaily attempts: " .. tostring(s.attempts or "?")
+            .. " | Mode: " .. (if run then if run.endless then "Endless" else "Daily" else if s.endlessNext then "Endless next" else "Daily next")
+            .. (if run then "\nStage: " .. tostring(run.stage or "?") .. " | Lives: " .. tostring(run.lives or "?")
+                .. " | Coins: " .. tostring(run.coins or 0) .. " | Cards: " .. #(run.deck or {}) .. " + " .. #(run.supDeck or {}) .. " supports" else "")
+            .. "\nConfirmed actions: " .. state.actions
+            .. (if run and run.slots then "\nFates: " .. tostring(run.slots.feature) .. " / " .. tostring(run.slots.pack) .. " / " .. tostring(run.slots.weather) else "")
+            .. (if state.lastChoice then "\n" .. state.lastChoice else "")
+        if text ~= lastRendered then summary:SetDesc(text); lastRendered = text end
+        historySummary:SetDesc("Recorded battles: " .. tostring(history.battles or 0)
+            .. " | Recent logs: " .. #history.recent .. " / 50\n"
+            .. "Decisions: " .. #history.decisions .. " / 150 | " .. (if state.settings.record then "Recording" else "Recording off")
+            .. "\n" .. tostring(state.storage or "Local history only. Export the JSON file to share for review."))
+    end
+    local function halt(note)
+        state.note = note
+        state.halted = true
+        -- Keep the toggle on and hold the combat lease until the user acknowledges the pause.
+        -- Releasing it here could let Auto Boss interfere with a partially completed dungeon action.
+    end
+    local function pull()
+        local ok, s = pcall(function() return packets.DungeonGetState:Fire() end)
+        if ok and type(s) == "table" and s.enabled ~= nil then
+            state.server, lastPull = s, os.clock()
+            return s
+        end
+        state.note = "Could not read dungeon state; retrying"
+        return nil
+    end
+    local function optionsFor(s, encounter, level)
+        local opts = table.clone(state.settings)
+        opts.dungeon = if s.run then s.dungeonKey or opts.dungeon else opts.dungeon
+        opts.encounter = encounter or "all"
+        if encounter == "boss" then opts.encounter = "boss:" .. tostring(s.run.stage) .. ":" .. tostring(level) end
+        return opts
+    end
+    local function fingerprint(s, action)
+        local r = s.run
+        -- Deliberately exclude recharge/countdown clocks; they do not prove an action completed.
+        return http:JSONEncode({action.key, action.args, s.attempts, s.pendingGen,
+            r and {r.current, r.stage, r.lives, r.wins, r.coins, r.inFight, r.concluded,
+                r.draft, r.pendingHand, r.pendingReward, r.slots, r.slotRerollUsed, r.team,
+                r.deck, r.supDeck, r.shop, r.reachable}})
+    end
+    local function reconcileBattle(s)
+        local b, r = history.active, s.run
+        if not b then return end
+        if not r or s.dungeonKey ~= b.dungeon then
+            history.active = nil; saveHistory(); return
+        end
+        local currentNode = (r.nodes or {})[b.node]
+        if b.encounter == "mystery" and currentNode and currentNode.outcome and currentNode.outcome ~= "fight" then
+            history.active = nil; saveHistory(); return
+        end
+        if r.inFight then b.sawFight = true; return end
+        local won
+        if tonumber(r.lives) and tonumber(b.lives) and r.lives < b.lives then won = false
+        elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
+            or (r.concluded == true and r.endReason == "cleared") then won = true end
+        if won ~= nil then
+            if b.encounter == "boss" and not won then memory.bossCaps[b.stage] = math.max(1, b.level - 1) end
+            b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
+            if b.record and P.recordBattleResult(history, b, won) then
+                state.lastResult = if won then "Won" else "Lost"
+            end
+            history.active = nil; saveHistory()
+        elseif b.sawFight or workspace:GetServerTimeNow() - b.startedAt > 30 then
+            -- A closed battle without authoritative win/life progress is not training evidence.
+            halt("Battle result could not be confirmed. Check the run, then toggle Auto Dungeon off/on.")
+        end
+    end
+    local function recordBattle(s, action)
+        local r = s.run
+        local n = r and (r.nodes or {})[action.args[1].nodeId]
+        if not n or (n.t ~= "boss" and n.t ~= "normal" and n.t ~= "elite" and n.t ~= "mystery") then return end
+        local level = action.args[1].difficulty or 1
+        local cards = {}
+        local function add(c, slot, kind)
+            if not c then return end
+            local d = P.definition(c, defs)
+            table.insert(cards, {id = c.id, name = d.name, border = c.border, up = c.up,
+                hp = c.hp, slot = slot, kind = kind, rearHelper = P.rear(c, defs)})
+            if state.settings.record then history.definitions[tostring(c.id)] = {name = d.name, type = d.type,
+                abilityName = d.abilityName, abilityDesc = d.abilityDesc} end
+        end
+        for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
+        for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
+        history.active = {key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+            node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n.t,
+            level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
+            team = r.team, fates = r.slots, cards = cards, record = state.settings.record}
+        saveHistory()
+    end
+    local function tick()
+        if not state.enabled or state.halted or os.clock() < nextAt then return end
+        local token = revision
+        local s = pull()
+        if not s or not live() or not state.enabled or token ~= revision then return end
+        reconcileBattle(s)
+        if state.halted then return end
+        if history.active and s.run and not s.run.inFight then
+            state.ownsCombat = true
+            state.note = "Waiting for authoritative battle result"
+            return
+        end
+        local nextNode = s.run and P.path(s.run)
+        local node = nextNode and (s.run.nodes or {})[nextNode]
+        local level = math.min(state.settings.bossLevel, memory.bossCaps[s.run and s.run.stage or 1] or 5)
+        local opts = optionsFor(s, node and node.t, level)
+        local action, note = P.plan(s, opts, defs, config, memory)
+        if not action then
+            state.note = note
+            state.ownsCombat = s.run ~= nil and not s.run.concluded
+            return
+        end
+        state.ownsCombat = true
+        if ctx.bossPending() then state.note = "Waiting for current Auto Boss battle to finish"; return end
+        ctx.cancelWalk()
+        if not ctx.canStartFight() and not (s.run and s.run.concluded) then
+            state.note = "Waiting for an available battle slot"; return
+        end
+        local fp = fingerprint(s, action)
+        if uncertain then
+            if fp == uncertain then halt("Previous action unconfirmed. Check the run, then toggle off/on to reconcile."); return end
+            uncertain = nil
+        end
+        if fp == lastFingerprint then repeats += 1 else lastFingerprint, repeats = fp, 0 end
+        if repeats >= 3 then halt("No server progress: " .. action.key .. ". Check the run, then toggle off/on."); return end
+        if state.settings.travel and not travelled then
+            packets.WorldTeleportRequest:Fire("Dungeons")
+            travelled, nextAt, state.note = true, os.clock() + 2, "Teleporting to Dungeons"
+            return
+        end
+        if not native.IsOpen() and os.clock() - lastOpen > 5 then
+            native.Open(); lastOpen = os.clock()
+            nextAt = os.clock() + 1
+            return
+        end
+        if not allow[action.key] then error("Unsupported dungeon action: " .. tostring(action.key)) end
+        if action.key == "DungeonAbandon" then
+            -- Re-evaluate from a fresh state. Only the explicitly selected stage threshold permits abandonment.
+            s = pull()
+            if not s or not live() or not state.enabled or token ~= revision then return end
+            local checked = P.plan(s, optionsFor(s), defs, config, memory)
+            if not checked or checked.key ~= "DungeonAbandon" then state.note = "Stage completion changed; synchronizing"; return end
+            action = checked
+        end
+        if action.key == "DungeonShopBuy" and not ({support = true, respite = true, buff = true})[action.args[1]] then
+            error("Unsupported merchant item")
+        end
+        if action.key == "DungeonEnter" then
+            -- Recheck immediately before entry: a daily attempt may have recharged since the previous poll.
+            s = pull()
+            if not s or not live() or not state.enabled or token ~= revision then return end
+            local checked, why = P.plan(s, optionsFor(s), defs, config, memory)
+            if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
+            action = checked
+            memory.bossCaps = {}
+        elseif action.key == "DungeonDraftPick" then
+            api.enter() -- Advance only the native intro UI, without consuming another run.
+        elseif action.key == "DungeonNodeSelect" then
+            recordBattle(s, action)
+        end
+        if not live() or not state.enabled or token ~= revision then return end
+        local ok, result = pcall(api.invoke, action.key, table.unpack(action.args))
+        if not live() then return end
+        nextAt = os.clock() + 1.2
+        state.lastChoice = action.note
+        if ok and type(result) == "table" and result.ok ~= false then
+            state.actions += 1
+            state.note = action.note
+            if type(result.state) == "table" then state.server = result.state end
+            if state.settings.record then
+                local r = s.run or {}
+                local entry = {at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
+                    action = action.key, args = action.args, reason = action.note, stage = r.stage,
+                    lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
+                    offers = r.pendingHand or r.draft, team = r.team}
+                table.insert(history.decisions, entry)
+                while #history.decisions > 150 do table.remove(history.decisions, 1) end
+                for _, group in ipairs({r.deck or {}, r.supDeck or {}, (entry.offers or {}).offers or {}}) do
+                    for _, card in ipairs(group) do
+                        local d = P.definition(card, defs)
+                        local id = if type(card) == "table" then card.id else card
+                        history.definitions[tostring(id)] = {name = d.name, type = d.type,
+                            abilityName = d.abilityName, abilityDesc = d.abilityDesc}
+                    end
+                end
+                if action.key == "DungeonEnter" or action.key == "DungeonAckEnd" or action.key == "DungeonAbandon" then saveHistory() end
+            end
+        elseif ok and type(result) == "table" and result.ok == false then
+            state.note = "Server rejected " .. action.key .. ": " .. tostring(result.reason or "unknown")
+            state.lastRejection = state.note
+            if action.key == "DungeonNodeSelect" then history.active = nil; saveHistory() end
+            nextAt = os.clock() + math.max(3, tonumber(result.secondsLeft or result.retryAfter) or 0)
+        else
+            -- Re-query before deciding anything else; never blindly repeat an uncertain purchase/entry.
+            uncertain = fp
+            state.note = "Action unconfirmed; synchronizing before continuing"
+        end
+    end
+    local function onSetting(key, value)
+        state.settings[key] = value
+        revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
+    end
+    tab:AddParagraph({Title = "Dungeon automation", Content = "Drafts by ability/border/team role; keeps rear helpers and attaches supports to carries. No Robux purchases or Banish. Abandon is used only when entering your selected end stage."})
+    local function toggle(id, title, key, default, description)
+        local option = tab:AddToggle(id, {Title = title, Default = default, Description = description})
+        option:OnChanged(function(v) onSetting(key, v == true) end)
+        options[key] = option
+        return option
+    end
+    local enable = tab:AddToggle("CCAutoDungeon", {Title = "Auto Dungeon", Default = false})
+    options.enabled = enable
+    enable:OnChanged(function(v)
+        state.enabled = v == true; state.halted = false
+        state.ownsCombat = false; travelled = false
+        revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
+        state.note = if state.enabled then "Synchronizing dungeon" else "Off (current battle continues)"
+        if not state.enabled and state.settings.record then saveHistory() end
+    end)
+    toggle("CCDungeonProtectDaily", "Protect daily attempts", "protect", true,
+        "Resume existing runs. Start a new run only when the server says Endless is next and daily attempts are zero.")
+    toggle("CCDungeonTravel", "Auto travel and reopen dungeon", "travel", true)
+    local dungeonNames = { ["Magical Leyline"] = "MagicalLeyline", ["Dragon's Den"] = "DragonsDen" }
+    local dungeonOption = tab:AddDropdown("CCDungeonMap", {Title = "Dungeon", Values = {"Magical Leyline", "Dragon's Den"}, Default = 1})
+    dungeonOption:OnChanged(function(v) onSetting("dungeon", dungeonNames[v] or "MagicalLeyline") end)
+    options.dungeon = dungeonOption
+    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
+    levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 5)) end)
+    options.bossLevel = levelOption
+    local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
+        Description = "4 = finish stage 3 and end immediately upon entering stage 4. Works with Endless stages 4, 5 and beyond. 0 = disabled.",
+        Default = "0", Placeholder = "0, 1, 2, 3, 4, 5, ...", Finished = true})
+    endOption:OnChanged(function(v)
+        local n = tonumber(v)
+        if n and n == n and n >= 0 and n <= 9999 then onSetting("endAt", math.floor(n)) end
+    end)
+    options.endAt = endOption
+    local rearOption = tab:AddSlider("CCDungeonRearSlots", {Title = "Reserved rear helper slots", Default = 1, Min = 1, Max = 2, Rounding = 0})
+    rearOption:OnChanged(function(v) onSetting("rearSlots", math.clamp(math.floor(v), 1, 2)) end)
+    options.rearSlots = rearOption
+    for _, row in ipairs({{"feature", "Feature Fate", config.SLOT_FEATURES}, {"pack", "Pack Fate", config.SLOT_PACKS},
+        {"weather", "Weather Fate", config.SLOT_WEATHERS}}) do
+        local key = row[1]
+        local labels = {animeGame = "Game", monochrome = "Monochrome", tagteam = "Tag-Team", villain = "Villain",
+            limited = "Limited Event", raid = "Raid Cards", worldTower = "World Boss + Tower", bosses = "Boss + Hidden Boss",
+            GreatCataclysm = "Great Cataclysm", ["Celestial'sDomain"] = "Celestial's Domain"}
+        local values, reverse = {}, {}
+        for _, value in ipairs(row[3] or {}) do
+            local label = labels[value] or value; table.insert(values, label); reverse[label] = value
+        end
+        local option = tab:AddDropdown("CCDungeonFate_" .. key, {Title = row[2] .. " preferences", Values = values, Multi = true, Default = {}})
+        option:OnChanged(function(v)
+            local selected = {}
+            for label, on in pairs(v or {}) do if on and reverse[label] then selected[reverse[label]] = true end end
+            state.settings.fates[key] = selected; revision += 1
+        end)
+        options["fate_" .. key] = option
+    end
+    tab:AddParagraph({Title = "Fate rerolls", Content = "Empty = accept any. One initial free reroll: Feature, then Pack, then Weather. Fortuna rerolls a non-preferred Fate; Pandora preserves your cards."})
+    for _, row in ipairs({{"carryPriority", "Carry priority"}, {"rearPriority", "Rear helper priority"}, {"supportPriority", "Attached support priority"}}) do
+        local key = row[1]
+        local option = tab:AddInput("CCDungeon_" .. key, {Title = row[2], Default = state.settings[key], Finished = true,
+            Placeholder = "Card names separated by commas"})
+        option:OnChanged(function(v) onSetting(key, tostring(v)) end)
+        options[key] = option
+    end
+    toggle("CCDungeonRecord", "Record dungeon history", "record", true,
+        "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
+    summary = tab:AddParagraph({Title = "Dungeon status", Content = "Off"})
+    historySummary = tab:AddParagraph({Title = "History status", Content = "Loading local history"})
+    function state.exportHistory()
+        local exported = folder .. "/dungeon-history-export.json"
+        if saveHistory(true) then
+            local copy = table.clone(history); copy.seen = nil
+            local ok, err = pcall(writefile, exported, http:JSONEncode(copy))
+            state.storage = if ok then "Attach workspace/" .. exported .. " in chat." else "Export failed: " .. tostring(err)
+            render(true)
+            return {ok = ok, path = if ok then exported else nil, error = if ok then nil else tostring(err)}
+        end
+        render(true)
+        return {ok = false, error = state.storage}
+    end
+    tab:AddButton({Title = "Export dungeon history", Callback = state.exportHistory})
+    tab:AddButton({Title = "Reset dungeon history", Callback = function()
+        history = emptyHistory()
+        memory.bossCaps = {}; saveHistory(true); render(true)
+    end})
+    tab:AddButton({Title = "Refresh dungeon status", Callback = function() pull(); render(true) end})
+    function state.configure(args)
+        for key, value in pairs(args) do
+            if key ~= "enabled" and options[key] then options[key]:SetValue(value) end
+        end
+        if args.enabled ~= nil then enable:SetValue(args.enabled == true) end
+    end
+    function state.status()
+        local s, r = state.server or {}, state.server and state.server.run
+        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat,
+            attempts = s.attempts, endlessNext = s.endlessNext, actions = state.actions,
+            stage = r and r.stage, lives = r and r.lives, inFight = r and r.inFight, lastChoice = state.lastChoice,
+            recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
+            endOnStage = state.settings.endAt, bossLevel = state.settings.bossLevel,
+            selectedDungeon = state.settings.dungeon, fates = state.settings.fates,
+            protectDaily = state.settings.protect, lastRejection = state.lastRejection}
+    end
+    table.insert(ctx.cleanup, function()
+        state.enabled = false; state.ownsCombat = false; revision += 1
+        if state.settings.record then saveHistory() end
+    end)
+    task.spawn(function()
+        while live() do
+            setthreadidentity(8)
+            local ok, err = pcall(tick)
+            if not ok then halt("Dungeon paused: " .. tostring(err)); warn("[CC Dungeon] " .. tostring(err)) end
+            render(false)
+            task.wait(if state.enabled then 1.2 else 3)
+        end
+    end)
+    render(true)
+    return state
+end
+-- END DUNGEON RUNTIME
+    end)()
+    dungeonAutomation = initialize({policy = policy, tab = dungeonTab, packets = packets, shared = RS.Shared,
+        modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
+        alive = function() return alive and not Fluent.Unloaded end,
+        bossPending = function() return pending ~= nil end,
+        canStartFight = notifications.CanStartFight, cancelWalk = cancelWalk})
+end
 local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Fluent)
@@ -1208,6 +1947,7 @@ local configOK, configError = pcall(function()
         if not ok or type(decoded) ~= "table" or type(decoded.objects) ~= "table" then return false, "decode error" end
         local function priority(option)
             if option.idx == "CCMultiEnabled" then return 4 end
+            if option.idx == "CCAutoDungeon" then return 3 end
             if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
@@ -1397,6 +2137,8 @@ control.OnInvoke = function(action, arg)
     if action == "status" then return status() end
     if action == "esp_status" then return espState end
     if action == "configure_expedition" and type(arg) == "table" then expedition.configure(arg); return true end
+    if action == "configure_dungeon" and type(arg) == "table" then dungeonAutomation.configure(arg); return true end
+    if action == "export_dungeon_history" then return dungeonAutomation.exportHistory() end
     if action == "configure_weather" and type(arg) == "table" then weatherTools.configure(arg); return true end
     if action == "configure_sealed" and type(arg) == "table" then
         if arg.enabled ~= nil then sealedOption:SetValue(arg.enabled == true) end
@@ -2161,6 +2903,7 @@ local function tickRotation()
         end
         return
     end
+    if dungeonAutomation.enabled and dungeonAutomation.ownsCombat then return end
     if os.clock() - lastFinished < finishDelay then return end
     if not notifications.CanStartFight() then return end
     if rewards.IsOpen and rewards.IsOpen() then
@@ -2250,5 +2993,5 @@ task.spawn(function()
     end
 end)
 window:SelectTab(1)
-Fluent:Notify({Title = "Multi Boss", Content = "Loaded. Configure world bosses, Event Bosses or Gift ESP. Right Ctrl toggles the menu.", Duration = 6})
+Fluent:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Auto Dungeon is in the Dungeon tab. Right Ctrl toggles the menu.", Duration = 6})
 

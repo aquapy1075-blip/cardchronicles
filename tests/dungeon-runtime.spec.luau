@@ -1,0 +1,205 @@
+local initialize = require("../dungeon-runtime")
+local policy = require("../dungeon-policy")
+local checks = 0
+local function check(ok, message) assert(ok,message); checks += 1 end
+local function clone(v)
+    if type(v)~='table' then return v end
+    local t={} for k,x in pairs(v) do t[k]=clone(x) end return t
+end
+local function encode(v)
+    if type(v)~='table' then return tostring(v) end
+    local keys={} for k in pairs(v) do table.insert(keys,k) end
+    table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
+    local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
+    return '{'..table.concat(parts,';')..'}'
+end
+local function fixture(settings)
+    local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
+    local ui, buttons = {}, {}
+    local function option(id, spec)
+        local value=spec.Default
+        if spec.Values and type(value)=='number' then value=spec.Values[value] end
+        local o={Value=value}
+        function o:OnChanged(fn) self.fn=fn; fn(self.Value) end
+        function o:SetValue(v) self.Value=v; if self.fn then self.fn(v) end end
+        ui[id]=o; return o
+    end
+    local tab={AddToggle=function(_,...)return option(...)end,AddDropdown=function(_,...)return option(...)end,
+        AddSlider=function(_,...)return option(...)end,AddInput=function(_,...)return option(...)end,
+        AddParagraph=function()return {SetDesc=function()end}end,
+        AddButton=function(_,s)buttons[s.Title]=s.Callback end}
+    local cfg={BORDER_ORDER={1,2,3,4,5,6},STAGES=3,BUFF_BUY_CAP=8,
+        SHOP_ITEMS={support={cost=25},respite={cost=20},buff={cost=20}},
+        SLOT_FEATURES={'raid','bosses'},SLOT_PACKS={'tagteam','villain'},SLOT_WEATHERS={'Novel','Resurrected'}}
+    local defs={
+        [1]={id=1,name='Chimera King',type='Attack'},[3]={id=3,name='Kessoku Guitarists',type='Attack'},
+        [4]={id=4,name='Witch of Envy',type='Support'},[5]={id=5,name='Magic Library',type='Support'},
+        [6]={id=6,name='Basic',type='Attack'}}
+    local server={enabled=true,ready=true,dungeonKey='MagicalLeyline',attempts=2,endlessNext=false,
+        dungeons={{key='MagicalLeyline',displayName='Magical Leyline',unlocked=true}}}
+    local failBoss, completed, abandoned, selectedLevels, supportAttached = false,0,0,{},false
+    local fightPolls, loseResponse = 0, false
+    local function map(r)
+        r.nodes={n={t='normal',edges={'s'}},s={t='shop',edges={'b'}},b={t='boss'}}
+        r.reachable={'n'};r.current=nil
+    end
+    local function advanceFight()
+        local r=server.run
+        if not r or not r.inFight then return end
+        fightPolls+=1
+        if fightPolls<2 then return end
+        r.inFight=false
+        if r.current=='b' and not failBoss then
+            failBoss=true;r.lives-=1;r.reachable={'b'}
+            return
+        end
+        r.wins+=1
+        if r.current=='n' then r.pendingReward=true;r.reachable={'s'}
+        else
+            table.insert(r.bossResults,{difficulty=r.difficulty})
+            if r.stage==3 and not r.endless then
+                r.concluded=true;r.endReason='cleared';server.pendingGen=42;completed+=1
+            else
+                r.stage+=1;r.team={};r.shop=nil
+                for _,c in ipairs(r.deck) do c.hp=1;c.dead=false end
+                r.draft={offerId='boss'..r.stage,remaining=3,offers={1,3,6}}
+                map(r)
+            end
+        end
+    end
+    local api={}
+    function api.enter() end
+    function api.invoke(key,...)
+        local args={...}; table.insert(calls,{key=key,args=clone(args)})
+        local r=server.run
+        if key=='DungeonEnter' then
+            local endless=server.attempts==0 and server.endlessNext
+            if server.attempts>0 then server.attempts-=1 end
+            r={stage=1,lives=3,wins=0,coins=100,deck={},supDeck={},team={},bossResults={},endless=endless,
+                slots={feature='raid',pack='villain',weather='Novel'},
+                draft={remaining=5,offerId='initial',offers={1,3,6}}}
+            server.run=r;map(r)
+        elseif key=='DungeonSlotReroll' then r.slotRerollUsed=true;r.slots[args[1]]='bosses'
+        elseif key=='DungeonDraftPick' or key=='DungeonHandPick' then
+            local o=if key=='DungeonDraftPick' then r.draft else r.pendingHand
+            local payload=args[1]
+            if payload.option>0 then
+                local deck=if o.kind=='sup' then r.supDeck else r.deck
+                local c={id=o.offers[payload.option],border=if o.kind=='sup' then 'Abyssal' else 'Base',hp=1,up=0}
+                if payload.replaceIdx then deck[payload.replaceIdx]=c else table.insert(deck,c) end
+            end
+            if key=='DungeonDraftPick' then o.remaining-=1;if o.remaining==0 then r.draft=nil end
+            else r.pendingHand=nil end
+        elseif key=='DungeonSetTeam' then
+            r.team=clone(args[1])
+            if next(r.team.sup or {}) then supportAttached=true end
+        elseif key=='DungeonNodeSelect' then
+            local n=args[1].nodeId;r.current=n
+            if n=='s' then r.shop={buys={}};r.reachable={'b'}
+            else
+                r.shop=nil;r.inFight=true;fightPolls=0
+                if n=='b' then r.difficulty=args[1].difficulty;table.insert(selectedLevels,r.difficulty) end
+            end
+        elseif key=='DungeonRewardPick' then
+            if args[1].target then local c=r.deck[args[1].target];c.up+=1 end
+            r.pendingReward=nil;r.pendingHand={offerId='reward'..r.wins,offers={1,3,6}}
+        elseif key=='DungeonShopBuy' then
+            local item=args[1];r.coins-=cfg.SHOP_ITEMS[item].cost;r.shop.buys[item]=(r.shop.buys[item] or 0)+1
+            if item=='support' then r.pendingHand={kind='sup',offerId='support'..r.coins,offers={4,5,4}} end
+            if loseResponse then loseResponse=false;error('response lost after accepted purchase') end
+        elseif key=='DungeonAbandon' then
+            check(r.stage>1,'Early end waits for completed stage')
+            abandoned+=1;r.concluded=true;r.endReason='abandoned'
+        elseif key=='DungeonClaimGen' then server.pendingGen=0
+        elseif key=='DungeonAckEnd' then server.run=nil
+        else error('Unexpected write '..key) end
+        return {ok=true,state=clone(server)}
+    end
+    local packets={DungeonGetState={Fire=function()advanceFight();return clone(server)end},
+        WorldTeleportRequest={Fire=function(_,key)check(key=='Dungeons','Native dungeon destination')end}}
+    local env=setmetatable({
+        game={PlaceVersion=1,PlaceId=1,GetService=function()return {JSONEncode=function(_,v)return encode(v)end,
+            JSONDecode=function()return nil end,GenerateGUID=function()return 'battle'..now end}end},
+        require=function(x)return x end,os={clock=function()return now end},
+        workspace={GetServerTimeNow=function()return now end},setthreadidentity=function()end,warn=function()end,
+        task={spawn=function(fn)co=coroutine.create(fn)end,wait=function()coroutine.yield()end},
+        writefile=function(path,text)files[path]=text end,readfile=function()return ''end,
+        isfile=function()return false end,isfolder=function()return true end,makefolder=function()end,
+    },{__index=getfenv()})
+    setfenv(initialize,env)
+    local cleanup={}
+    local runtime=initialize({version='test',policy=policy,tab=tab,packets=packets,
+        shared={DungeonConfig=cfg,CardData={CardsById=defs}},player={UserId=123},
+        modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true end}},
+        cleanup=cleanup,alive=function()return running end,bossPending=function()return false end,
+        cancelWalk=function()end,canStartFight=function()return true end})
+    if settings then runtime.configure(settings) end
+    local f={runtime=runtime,server=server,calls=calls,buttons=buttons,files=files,ui=ui}
+    function f.step(n)
+        for _=1,n or 1 do
+            now+=2
+            local ok,err=coroutine.resume(co);assert(ok,err)
+        end
+    end
+    function f.stop()running=false;for _,fn in ipairs(cleanup)do fn()end end
+    function f.results()return completed,abandoned,selectedLevels,supportAttached end
+    function f.loseNextResponse()loseResponse=true end
+    return f
+end
+local f=fixture({enabled=true,travel=false})
+f.step(5)
+check(#f.calls==0,'Live default protects daily attempts without any mutation')
+check(f.runtime.status().attempts==2,'Displays server attempt count')
+f.runtime.configure({protect=false,fate_feature={['Boss + Hidden Boss']=true}})
+for _=1,130 do
+    f.step()
+    local completed,_,levels,supported=f.results()
+    if completed>0 then break end
+    assert(not f.runtime.status().halted,f.runtime.status().note)
+end
+local completed,_,levels,supported=f.results()
+check(completed==1,'Simulated three-stage run finishes')
+check(levels[1]==5 and levels[2]==4,'Confirmed boss loss lowers next attempt by one level')
+check(supported,'Rebuild attaches actual support indices')
+check(f.runtime.status().recordedBattles>=7,'Battle results recorded from authoritative state')
+f.runtime.configure({protect=true})
+f.step(5)
+check(f.server.run==nil and f.server.pendingGen==0,'Claim and acknowledge completion')
+local count=#f.calls;f.step(4)
+check(#f.calls==count,'Restart rechecks daily protection')
+f.buttons['Export dungeon history']()
+local exported=false for path in pairs(f.files)do if path:find('dungeon%-history%-export.json')then exported=true end end
+check(exported,'History export writes a shareable file')
+for _,c in ipairs(f.calls)do
+    check(c.key~='DungeonBuyAttempt' and c.key~='DungeonBuyDoubleTokens' and c.key~='DungeonTokenShopBuy','No Robux or token shop purchases')
+    check(c.key~='DungeonShopBuy' or c.args[1]~='banish','No Banish purchases')
+end
+f.stop()
+local early=fixture({enabled=true,protect=false,travel=false,endAt='2'})
+for _=1,65 do early.step();local _,abandoned=early.results();if abandoned>0 then break end end
+local _,abandoned=early.results()
+check(abandoned==1,'Entering stage 2 ends run after stage 1 boss win')
+early.stop()
+for _,target in ipairs({4,5}) do
+    local endless=fixture({enabled=true,travel=false,endAt=tostring(target)})
+    endless.server.attempts=0;endless.server.endlessNext=true
+    for _=1,200 do
+        endless.step()
+        local _,ended=endless.results()
+        if ended>0 then break end
+        assert(not endless.runtime.status().halted,endless.runtime.status().note)
+    end
+    local _,ended=endless.results()
+    check(ended==1 and endless.server.run.stage==target,'Endless ends on entering stage '..target)
+    check(#endless.server.run.bossResults==target-1,'Never fights the selected end-stage boss')
+    endless.stop()
+end
+local uncertain=fixture({enabled=true,protect=false,travel=false})
+uncertain.loseNextResponse()
+for _=1,60 do
+    uncertain.step()
+    if uncertain.runtime.status().halted then break end
+end
+check(not uncertain.runtime.status().note:find('previous action',1,true),'Lost response reconciles changed authoritative state')
+uncertain.stop()
+print('PASS: '..checks..' runtime checks, three-stage simulation, retry, early end, export and protected restart')
