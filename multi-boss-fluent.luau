@@ -1,5 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
+local SCRIPT_VERSION = "1.0"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -24,7 +25,7 @@ if oldControl then oldControl:Destroy() end
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
 local window = Fluent:CreateWindow({
-    Title = "Card Chronicles", SubTitle = "Multi Boss | Smart v2",
+    Title = "Card Chronicles", SubTitle = "Multi Boss | v" .. SCRIPT_VERSION,
     TabWidth = 130, Size = UDim2.fromOffset(540, 420),
     Acrylic = false, Theme = "Dark", MinimizeKey = Enum.KeyCode.RightControl
 })
@@ -108,7 +109,7 @@ local function status()
             note = row.note
         })
     end
-    return {enabled = enabled, pending = pending and pending.folder,
+    return {version = SCRIPT_VERSION, enabled = enabled, pending = pending and pending.folder,
         message = message, wins = wins, losses = losses, bosses = list,
         sealed = {enabled = sealed.selected, smart = sealed.smart, note = sealed.note, mode = sealed.mode,
             boss = sealed.data and sealed.data.displayName,
@@ -678,7 +679,7 @@ do
     local sortOption = weatherTab:AddDropdown("CCWeatherSort", {Title = "Sort weather by", Values = {"Rarity tier", "Luck multiplier", "Luck bonus", "Border bonus"}, Default = 1})
     sortOption:OnChanged(function(value) weatherTools.sort = value; refresh() end)
     local settingsRevision = 0
-    local notifyOption = weatherTab:AddToggle("CCWeatherWebhook", {Title = "Weather webhook", Default = false})
+    local notifyOption = weatherTab:AddToggle("CCWeatherWebhook", {Title = "Weather webhook", Description = "Send selected weather notifications with an @everyone ping.", Default = false})
     notifyOption:OnChanged(function(value)
         weatherTools.webhook = value == true
         settingsRevision += 1
@@ -713,7 +714,7 @@ do
         local sender = if type(request) == "function" then request else http_request
         if type(sender) ~= "function" then weatherTools.note = "Executor HTTP request unavailable"; return end
         local row = weatherTools.rows[normalize(data.key)]
-        local body = http:JSONEncode({username = "Card Chronicles", allowed_mentions = {parse = {}}, embeds = {{
+        local body = http:JSONEncode({username = "Card Chronicles", content = "@everyone", allowed_mentions = {parse = {"everyone"}}, embeds = {{
             title = "Weather: " .. tostring(data.display or data.key),
             description = buffText(row), color = 10181046,
             fields = {{name = "Player", value = player.Name, inline = true},
@@ -1017,6 +1018,7 @@ do
     end)
 end
 
+settingsTab:AddParagraph({Title = "Script version", Content = "Version " .. SCRIPT_VERSION})
 local theme = settingsTab:AddDropdown("CCTheme", {
     Title = "Theme", Values = {"Dark", "Darker", "Light", "Aqua", "Amethyst", "Rose"},
     Multi = false, Default = 1
