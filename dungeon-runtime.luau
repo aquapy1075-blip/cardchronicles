@@ -29,7 +29,7 @@ return function(ctx)
     local allow = {DungeonEnter = true, DungeonSlotReroll = true, DungeonDraftPick = true,
         DungeonSetTeam = true, DungeonNodeSelect = true, DungeonRewardPick = true,
         DungeonShopBuy = true, DungeonMysteryAction = true, DungeonRestPick = true,
-        DungeonHandPick = true, DungeonAckEnd = true, DungeonClaimGen = true, DungeonAbandon = true}
+        DungeonHandPick = true, DungeonAckEnd = true, DungeonAbandon = true}
     local function live() return ctx.alive() end
     local function saveHistory(force)
         if not state.settings.record and not state.settings.manual and not force then return false end

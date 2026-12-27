@@ -270,7 +270,6 @@ function P.plan(state, opts, defs, config, memory)
     end
     if run.inFight then return nil, "Dungeon battle in progress" end
     if run.concluded then
-        if (tonumber(state.pendingGen) or 0) > 0 then return action("DungeonClaimGen", {}, "Claim earned generation") end
         return action("DungeonAckEnd", {}, "Finish run; continue automatically")
     end
     local endAt = math.clamp(math.floor(tonumber(opts.endAt) or 0), 0, 9999)

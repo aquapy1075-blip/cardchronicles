@@ -97,7 +97,7 @@ s.run.stage=2;s.run.draft=nil;early.endAt=2
 s.run.pendingReward=nil;s.run.inFight=true
 check(P.plan(s,early,defs,cfg,{})==nil,"Never end during battle")
 s.run.inFight=nil;s.run.concluded=true;s.pendingGen=10
-check(P.plan(s,opts,defs,cfg,{}).key=='DungeonClaimGen',"Claim earned generation before acknowledgement")
+check(P.plan(s,opts,defs,cfg,{}).key=='DungeonAckEnd',"Acknowledge without claiming pending Gen")
 s.pendingGen=0
 check(P.plan(s,opts,defs,cfg,{}).key=='DungeonAckEnd',"Acknowledge completed run")
 s.run={current='m',reachable={},nodes={m={t='mystery',outcome='fortuna'}},slots={feature='raid'}}

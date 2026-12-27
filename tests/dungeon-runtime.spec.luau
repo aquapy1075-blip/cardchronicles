@@ -110,7 +110,7 @@ local function fixture(settings)
         elseif key=='DungeonAbandon' then
             check(r.stage>1,'Early end waits for completed stage')
             abandoned+=1;r.concluded=true;r.endReason='abandoned'
-        elseif key=='DungeonClaimGen' then server.pendingGen=0
+        elseif key=='DungeonClaimGen' then error('Unexpected Gen claim')
         elseif key=='DungeonAckEnd' then server.run=nil
         else error('Unexpected write '..key) end
         return {ok=true,state=clone(server)}
@@ -164,9 +164,13 @@ check(supported,'Rebuild attaches actual support indices')
 check(f.runtime.status().recordedBattles>=7,'Battle results recorded from authoritative state')
 f.runtime.configure({protect=true})
 f.step(5)
-check(f.server.run==nil and f.server.pendingGen==0,'Claim and acknowledge completion')
+check(f.server.run==nil and f.server.pendingGen==42,'Leave Gen pending after conclusion')
 local count=#f.calls;f.step(4)
 check(#f.calls==count,'Restart rechecks daily protection')
+f.server.attempts=0;f.server.endlessNext=true
+f.step(2)
+check(f.server.run and f.server.run.endless and f.server.pendingGen==42,'Restart Endless with Gen pending')
+for _,call in ipairs(f.calls) do assert(call.key~='DungeonClaimGen','Gen is manual only') end
 f.buttons['Export dungeon history']()
 local exported=false for path in pairs(f.files)do if path:find('dungeon%-history%-export.json')then exported=true end end
 check(exported,'History export writes a shareable file')

@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.6"
+local SCRIPT_VERSION = "1.7"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1471,7 +1471,6 @@ function P.plan(state, opts, defs, config, memory)
     end
     if run.inFight then return nil, "Dungeon battle in progress" end
     if run.concluded then
-        if (tonumber(state.pendingGen) or 0) > 0 then return action("DungeonClaimGen", {}, "Claim earned generation") end
         return action("DungeonAckEnd", {}, "Finish run; continue automatically")
     end
     local endAt = math.clamp(math.floor(tonumber(opts.endAt) or 0), 0, 9999)
@@ -1571,7 +1570,7 @@ return function(ctx)
     local allow = {DungeonEnter = true, DungeonSlotReroll = true, DungeonDraftPick = true,
         DungeonSetTeam = true, DungeonNodeSelect = true, DungeonRewardPick = true,
         DungeonShopBuy = true, DungeonMysteryAction = true, DungeonRestPick = true,
-        DungeonHandPick = true, DungeonAckEnd = true, DungeonClaimGen = true, DungeonAbandon = true}
+        DungeonHandPick = true, DungeonAckEnd = true, DungeonAbandon = true}
     local function live() return ctx.alive() end
     local function saveHistory(force)
         if not state.settings.record and not state.settings.manual and not force then return false end
