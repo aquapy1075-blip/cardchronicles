@@ -23,7 +23,7 @@ function P.recordBattleResult(history, battle, won)
     if type(won) ~= "boolean" or not battle or history.seen[battle.key] then return false end
     history.seen[battle.key] = true
     history.battles = (history.battles or 0) + 1
-    table.insert(history.recent, {key = battle.key, won = won, dungeon = battle.dungeon,
+    table.insert(history.recent, {source = battle.source, runId = battle.runId, node = battle.node, key = battle.key, won = won, dungeon = battle.dungeon,
         stage = battle.stage, encounter = battle.encounter, level = battle.level,
         team = battle.team, fates = battle.fates, cards = battle.cards,
         livesBefore = battle.lives, livesAfter = battle.livesAfter,

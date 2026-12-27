@@ -67,7 +67,7 @@ local function fixture(settings)
             end
         end
     end
-    local api={}
+    local api={state=function()return clone(server)end}
     function api.enter() end
     function api.invoke(key,...)
         local args={...}; table.insert(calls,{key=key,args=clone(args)})
@@ -202,4 +202,34 @@ for _=1,60 do
 end
 check(not uncertain.runtime.status().note:find('previous action',1,true),'Lost response reconciles changed authoritative state')
 uncertain.stop()
+local m=fixture({manual=true,record=false,endAt='1'})
+m.step()
+local r={stage=1,lives=3,wins=0,deck={},supDeck={},team={},nodes={b={t='boss'}},
+    slots={weather='Novel'},draft={offerId='a',offers={6,1,3}}}
+m.server.run=r
+m.step()
+r.deck={{id=1,up=0}};r.draft=nil
+m.step()
+r.team={atk={1},sup={1}};r.supDeck={{id=4}};r.slots.weather='Resurrected'
+r.shop={buys={support=1}};r.deck[1].up=1
+m.step()
+r.current='b';r.difficulty=4;r.inFight=true
+m.step(2)
+r.inFight=false;r.lives=2
+m.step(2)
+r.inFight=true
+m.step()
+r.stage=2;r.wins=1;r.inFight=false
+m.step(2)
+check(m.runtime.status().recordedBattles==2,'Manual boss retry and victory recorded once each')
+check(#m.calls==0 and not m.runtime.status().ownsCombat,'Manual recording never plays or abandons')
+local exported=m.files[m.runtime.exportHistory().path]
+for _,v in ipairs({'source=manual','option=2','DungeonShopBuy','FatesChanged','Upgrade','TeamChanged','level=4','won=true','won=false','attached support'}) do
+    check(exported:find(v,1,true),'Manual export contains '..v)
+end
+local count=m.runtime.status().decisions
+m.runtime.configure({manual=false})
+r.team={};m.step()
+check(m.runtime.status().decisions==count,'Manual off stops capture')
+m.stop()
 print('PASS: '..checks..' runtime checks, three-stage simulation, retry, early end, export and protected restart')

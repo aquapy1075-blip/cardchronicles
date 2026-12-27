@@ -8,7 +8,7 @@ return function(ctx)
     local api = native._P1Api
     assert(type(api) == "table" and type(api.invoke) == "function", "Dungeon client API unavailable")
     local state = {enabled = false, ownsCombat = false, note = "Off", actions = 0,
-        settings = {protect = true, travel = true, record = true, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5, rearSlots = 1,
+        settings = {protect = true, travel = true, record = true, manual = false, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5, rearSlots = 1,
             fates = {feature = {}, pack = {}, weather = {}},
             carryPriority = "Chimera King, The Struggler, Blood Reaper, Golden Girl",
             rearPriority = "Kessoku Guitarists, Cinderella Gray, Guardian Of Secrets, Mother Shadow",
@@ -32,7 +32,7 @@ return function(ctx)
         DungeonHandPick = true, DungeonAckEnd = true, DungeonClaimGen = true, DungeonAbandon = true}
     local function live() return ctx.alive() end
     local function saveHistory(force)
-        if not state.settings.record and not force then return false end
+        if not state.settings.record and not state.settings.manual and not force then return false end
         if type(writefile) ~= "function" or type(makefolder) ~= "function" then
             state.storage = "History is session-only: executor file access unavailable"; return false
         end
@@ -55,6 +55,7 @@ return function(ctx)
             and type(data.definitions) == "table" and type(data.decisions) == "table"
             and type(data.seen) == "table" and type(data.recent) == "table" then
             history = data
+            history.scriptVersion = ctx.version
         end
     end
     local function render(force)
@@ -71,7 +72,7 @@ return function(ctx)
         if text ~= lastRendered then summary:SetDesc(text); lastRendered = text end
         historySummary:SetDesc("Recorded battles: " .. tostring(history.battles or 0)
             .. " | Recent logs: " .. #history.recent .. " / 50\n"
-            .. "Decisions: " .. #history.decisions .. " / 150 | " .. (if state.settings.record then "Recording" else "Recording off")
+            .. "Decisions: " .. #history.decisions .. " / 150 | " .. (if state.settings.manual and not state.enabled then "Manual recording" elseif state.settings.record and state.enabled then "Auto recording" else "Idle")
             .. "\n" .. tostring(state.storage or "Local history only. Export the JSON file to share for review."))
     end
     local function halt(note)
@@ -131,7 +132,7 @@ return function(ctx)
             halt("Battle result could not be confirmed. Check the run, then toggle Auto Dungeon off/on.")
         end
     end
-    local function recordBattle(s, action)
+    local function recordBattle(s, action, runId)
         local r = s.run
         local n = r and (r.nodes or {})[action.args[1].nodeId]
         if not n or (n.t ~= "boss" and n.t ~= "normal" and n.t ~= "elite" and n.t ~= "mystery") then return end
@@ -142,18 +143,122 @@ return function(ctx)
             local d = P.definition(c, defs)
             table.insert(cards, {id = c.id, name = d.name, border = c.border, up = c.up,
                 hp = c.hp, slot = slot, kind = kind, rearHelper = P.rear(c, defs)})
-            if state.settings.record then history.definitions[tostring(c.id)] = {name = d.name, type = d.type,
+            if runId or state.settings.record then history.definitions[tostring(c.id)] = {name = d.name, type = d.type,
                 abilityName = d.abilityName, abilityDesc = d.abilityDesc} end
         end
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
-        history.active = {key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+        local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n.t,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
-            team = r.team, fates = r.slots, cards = cards, record = state.settings.record}
+            team = r.team, fates = r.slots, cards = cards, record = runId ~= nil or state.settings.record}
+        if runId then return battle end
+        history.active = battle
         saveHistory()
     end
+    local function logDecision(s, action, source, runId)
+        local r = s.run or {}
+        local entry = {source = source, runId = runId, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
+            action = action.key, args = action.args, reason = action.note, stage = r.stage,
+            lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
+            offers = r.pendingHand or r.draft, team = r.team}
+        table.insert(history.decisions, entry)
+        while #history.decisions > 150 do table.remove(history.decisions, 1) end
+        for _, group in ipairs({r.deck or {}, r.supDeck or {}, (entry.offers or {}).offers or {}}) do
+            for _, card in ipairs(group) do
+                local d = P.definition(card, defs)
+                local id = if type(card) == "table" then card.id else card
+                history.definitions[tostring(id)] = {name = d.name, type = d.type,
+                    abilityName = d.abilityName, abilityDesc = d.abilityDesc}
+            end
+        end
+    end
+    local previous, manualId, manualBattle
+    local function observe()
+        local s = api.state()
+        if not s or s == previous then return end
+        local old = previous
+        previous, state.server = s, s
+        local r, before = s.run, old and old.run
+        if not r then
+            if before then saveHistory() end
+            manualId, manualBattle = nil, nil
+            state.note = "Manual recording: waiting for a run"
+            return
+        end
+        state.note = "Manual recording: observing your run"
+        local fresh = not before or old.dungeonKey ~= s.dungeonKey or (before.concluded and not r.concluded)
+            or (r.stage or 1) < (before.stage or 1)
+        if fresh then
+            manualId, manualBattle = http:GenerateGUID(false), nil
+            before, old = r, s
+        end
+        local changed = false
+        local function log(key, data, snapshot)
+            logDecision(snapshot or old, {key = key, args = {data}, note = "Observed in dungeon UI"}, "manual", manualId)
+            changed = true
+        end
+        if fresh then log("RunObserved", {endless = r.endless, inFight = r.inFight}) end
+        local function differs(x,y) return http:JSONEncode(x or {}) ~= http:JSONEncode(y or {}) end
+        if differs(before.slots,r.slots) then log("FatesChanged", r.slots) end
+        if differs(before.team,r.team) then log("TeamChanged", r.team) end
+        local offer = before.pendingHand or before.draft
+        local nextOffer = r.pendingHand or r.draft
+        if offer and not r.concluded and differs(offer,nextOffer) then
+            local pick = {offerId = offer.offerId, unknown = true}
+            for _, field in ipairs({"deck","supDeck"}) do
+                for i,c in ipairs(r[field] or {}) do
+                    local prior = (before[field] or {})[i]
+                    if not prior or prior.id ~= c.id then
+                        pick.card, pick.deck, pick.index = c, field, i
+                        local matches = 0
+                        for j,o in ipairs(offer.offers or {}) do
+                            if tostring(type(o)=="table" and o.id or o) == tostring(c.id) then
+                                matches += 1; pick.option = j
+                            end
+                        end
+                        if matches ~= 1 then pick.option = nil end
+                        pick.unknown = matches == 0
+                    end
+                end
+            end
+            log(before.pendingHand and "DungeonHandPick" or "DungeonDraftPick", pick)
+        end
+        for i,c in ipairs(r.deck or {}) do
+            local prior = (before.deck or {})[i]
+            if prior and prior.id == c.id and P.border(c) > P.border(prior) then
+                log("Upgrade", {index = i, card = c})
+            end
+        end
+        for item,count in pairs((r.shop or {}).buys or {}) do
+            local prior = ((before.shop or {}).buys or {})[item] or 0
+            if count > prior then log("DungeonShopBuy", {item = item, count = count-prior, coinsAfter = r.coins}) end
+        end
+        local node = (r.nodes or {})[r.current]
+        if node and (r.current ~= before.current or (r.inFight and (fresh or not before.inFight))) then
+            local payload = {nodeId = r.current, encounter = node.t, difficulty = node.difficulty or r.difficulty}
+            log("DungeonNodeSelect", payload, s)
+            if r.inFight then
+                manualBattle = recordBattle(s, {args = {payload}}, manualId)
+                if manualBattle then manualBattle.level = payload.difficulty end
+            end
+        end
+        if manualBattle and not r.inFight then
+            local b = manualBattle
+            local lost = r.lives and b.lives and r.lives < b.lives
+            local won = (r.wins or 0) > b.wins or (r.stage or 1) > b.stage or r.endReason == "cleared"
+            if lost or won then
+                b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
+                P.recordBattleResult(history,b,not lost)
+                changed = true
+                manualBattle = nil
+            end
+        end
+        if r.concluded and not before.concluded then log("RunEnded", {reason = r.endReason}, s) end
+        if changed then saveHistory() end
+    end
     local function tick()
+        if not state.enabled and state.settings.manual then observe(); return end
         if not state.enabled or state.halted or os.clock() < nextAt then return end
         local token = revision
         local s = pull()
@@ -233,21 +338,7 @@ return function(ctx)
             state.note = action.note
             if type(result.state) == "table" then state.server = result.state end
             if state.settings.record then
-                local r = s.run or {}
-                local entry = {at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
-                    action = action.key, args = action.args, reason = action.note, stage = r.stage,
-                    lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
-                    offers = r.pendingHand or r.draft, team = r.team}
-                table.insert(history.decisions, entry)
-                while #history.decisions > 150 do table.remove(history.decisions, 1) end
-                for _, group in ipairs({r.deck or {}, r.supDeck or {}, (entry.offers or {}).offers or {}}) do
-                    for _, card in ipairs(group) do
-                        local d = P.definition(card, defs)
-                        local id = if type(card) == "table" then card.id else card
-                        history.definitions[tostring(id)] = {name = d.name, type = d.type,
-                            abilityName = d.abilityName, abilityDesc = d.abilityDesc}
-                    end
-                end
+                logDecision(s, action, "auto")
                 if action.key == "DungeonEnter" or action.key == "DungeonAckEnd" or action.key == "DungeonAbandon" then saveHistory() end
             end
         elseif ok and type(result) == "table" and result.ok == false then
@@ -262,6 +353,10 @@ return function(ctx)
         end
     end
     local function onSetting(key, value)
+        if key == "manual" then
+            previous, manualId, manualBattle = nil, nil, nil
+            if not state.enabled then state.note = value and "Manual recording: waiting for dungeon UI" or "Off" end
+        end
         state.settings[key] = value
         revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
     end
@@ -275,6 +370,7 @@ return function(ctx)
     local enable = tab:AddToggle("CCAutoDungeon", {Title = "Auto Dungeon", Default = false})
     options.enabled = enable
     enable:OnChanged(function(v)
+        previous, manualId, manualBattle = nil, nil, nil
         state.enabled = v == true; state.halted = false
         state.ownsCombat = false; travelled = false
         revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
@@ -330,6 +426,8 @@ return function(ctx)
     end
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
+    toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
+        "Observe dungeon UI changes while Auto Dungeon is off. Works independently of automatic history. Export both with Export dungeon history.")
     summary = tab:AddParagraph({Title = "Dungeon status", Content = "Off"})
     historySummary = tab:AddParagraph({Title = "History status", Content = "Loading local history"})
     function state.exportHistory()
@@ -346,6 +444,7 @@ return function(ctx)
     end
     tab:AddButton({Title = "Export dungeon history", Callback = state.exportHistory})
     tab:AddButton({Title = "Reset dungeon history", Callback = function()
+        previous, manualId, manualBattle = nil, nil, nil
         history = emptyHistory()
         memory.bossCaps = {}; saveHistory(true); render(true)
     end})
@@ -361,7 +460,7 @@ return function(ctx)
         return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat,
             attempts = s.attempts, endlessNext = s.endlessNext, actions = state.actions,
             stage = r and r.stage, lives = r and r.lives, inFight = r and r.inFight, lastChoice = state.lastChoice,
-            recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
+            manual = state.settings.manual, decisions = #history.decisions, recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
             endOnStage = state.settings.endAt, bossLevel = state.settings.bossLevel,
             selectedDungeon = state.settings.dungeon, fates = state.settings.fates,
             protectDaily = state.settings.protect, lastRejection = state.lastRejection}
@@ -374,9 +473,13 @@ return function(ctx)
         while live() do
             setthreadidentity(8)
             local ok, err = pcall(tick)
-            if not ok then halt("Dungeon paused: " .. tostring(err)); warn("[CC Dungeon] " .. tostring(err)) end
+            if not ok then
+                if state.enabled then halt("Dungeon paused: " .. tostring(err))
+                else state.note = "Manual recording error: " .. tostring(err) end
+                warn("[CC Dungeon] " .. tostring(err))
+            end
             render(false)
-            task.wait(if state.enabled then 1.2 else 3)
+            task.wait(if state.enabled then 1.2 elseif state.settings.manual then 0.25 else 3)
         end
     end)
     render(true)
