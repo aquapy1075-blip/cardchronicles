@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-Current script version: **1.2**, shown in the window subtitle and Settings.
+Current script version: **1.3**, shown in the window subtitle and Settings.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
@@ -11,6 +11,7 @@ Open `multi-boss-fluent.luau` in your executor and execute it after the game fin
 - **Event Bosses → Auto summon + fight Krampus:** with Auto Boss enabled, prioritize filling the furnace and summoning once the furnace and bag contain 5 of each material. Uses normal materials, preserves wildcard parts, and resumes selected Elf farming after the battle. Auto walk reaches the tubes and furnace when you are nearby. Starts disabled until selected.
 - Furnace movement follows an outer route around the central tanks before approaching a tube or the summon point.
 - **Controls → Auto Boss:** start or stop the selected rotation.
+- **Controls → Auto use boss cooldown tickets:** opt-in spending for selected world bosses while Auto Boss is running. Tries ready bosses first; when none is ready, validates cooldown and ticket balance with the server before redeeming one ticket for an eligible boss. Excludes Sealed, event bosses, and unselected bosses. Saves the toggle with account config; defaults OFF. Shows confirmed tickets used this session and last known balance. Unconfirmed redemptions back off for 30 seconds.
 - **Sealed Boss → Auto Sealed Boss / Smart Mode:** Sealed Trial takes priority over world bosses when ready. Smart Mode starts in Challenge, including at newly unlocked borders. After two Challenge losses it farms that border normally; after two normal losses it falls back one border and stays there. Farm cooldown does not block eligible Challenge attempts; any explicit server rejection is respected. Confirmed wins update the local progress display and next-border selection. Histories are saved per account and boss. Use Reset Smart history after improving your team to retry. Hidden Boss automation is not included yet.
 - **Controls → Auto hide battle:** hide battle views and the event boss menu while fights continue. While enabled, also suppresses automatic fullscreen at battle starts, including Infinite floors. Turning it off stops forced hiding and does not open the current hidden battle. The game's Hide choice is remembered per slot across new fights and Infinite floors until you manually Show that slot again. Fresh combat in a slot without a Hide choice follows normal game behavior. Unloading does not force a battle open.
 - **Controls → Hide rewards:** automatically dismiss reward reveals using the native Close action. Enabled by default, works independently of Auto Boss and Auto hide battle, and saves with the account config.

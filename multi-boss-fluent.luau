@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.2"
+local SCRIPT_VERSION = "1.3"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -82,6 +82,7 @@ local message = "Ready. Select bosses and their borders before enabling Auto Bos
 local connections = {}
 local cleanupTasks = {}
 local expedition: any = {enabled = false, weatherOnly = true, weathers = {}, note = "Off", queue = {}, claimed = 0, restarted = 0}
+local bossTickets: any = {enabled = false, used = 0, nextAt = 0, note = "Off"}
 local infiniteTools: any = {enabled = false, minFloor = 100, weathers = {}, note = "Off", slots = {}}
 local weatherTools: any = {rows = {}, dropdowns = {}, sort = "Rarity tier", webhook = false, notify = {}, url = "", note = "Off", sent = {}}
 local optionsByFolder = {}
@@ -125,6 +126,7 @@ local function status()
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
             claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue,
             weathers = table.clone(expedition.weathers), slots = expedition.slots, syncAge = expedition.syncedAt and os.clock() - expedition.syncedAt},
+        bossTickets = {enabled = bossTickets.enabled, used = bossTickets.used, remaining = bossTickets.remaining, note = bossTickets.note},
         infinite = {enabled = infiniteTools.enabled, minFloor = infiniteTools.minFloor,
             weathers = table.clone(infiniteTools.weathers), slots = infiniteTools.slots, weather = infiniteTools.weather, note = infiniteTools.note},
         weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note,
@@ -317,7 +319,7 @@ end)
 main:AddButton({Title = "Unload script", Callback = stop})
 main:AddParagraph({
     Title = "Supported content",
-    Content = "Six world bosses and three Christmas material Elves. Optional Krampus summoning in Event Bosses. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown skip tickets are never used."
+    Content = "Six world bosses and three Christmas material Elves. Optional Krampus summoning in Event Bosses. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
 })
 
 sealedTab:AddParagraph({
@@ -1135,6 +1137,22 @@ do
     end)
 end
 
+local ticketOption = main:AddToggle("CCAutoBossTickets", {
+    Title = "Auto use boss cooldown tickets", Default = false,
+    Description = "Spend tickets on selected world bosses only, when no selected boss is ready. Requires Auto Boss."
+})
+local ticketSummary = main:AddParagraph({Title = "Boss cooldown tickets", Content = "Off"})
+local function renderBossTickets()
+    ticketSummary:SetDesc((if bossTickets.enabled then bossTickets.note else "Off")
+        .. " | Used this session: " .. bossTickets.used
+        .. " | Last known remaining: " .. tostring(bossTickets.remaining or "Unknown"))
+end
+ticketOption:OnChanged(function(value)
+    bossTickets.enabled = value == true
+    bossTickets.nextAt = 0
+    bossTickets.note = if bossTickets.enabled then "Waiting for Auto Boss / selected boss cooldown" else "Off"
+    renderBossTickets()
+end)
 settingsTab:AddParagraph({Title = "Script version", Content = "Version " .. SCRIPT_VERSION})
 local theme = settingsTab:AddDropdown("CCTheme", {
     Title = "Theme", Values = {"Dark", "Darker", "Light", "Aqua", "Amethyst", "Rose"},
@@ -2057,6 +2075,63 @@ local function pollKrampusResult()
     finishKrampus(won)
 end
 
+local function tryBossTicket()
+    if not bossTickets.enabled or not enabled or pending or os.clock() < bossTickets.nextAt then return nil end
+    local hasSelected = false
+    for _, row in ipairs(rows) do
+        if row.selected and not row.elf then hasSelected = true; break end
+    end
+    if not hasSelected then return nil end
+    bossTickets.nextAt = os.clock() + 10
+    local ok, data = pcall(function() return packets.CooldownSkipGetOptions:Fire() end)
+    if not ok or type(data) ~= "table" or data.ok ~= true then
+        bossTickets.note = "Could not read tickets; retry in 10 seconds"
+        renderBossTickets()
+        return nil
+    end
+    bossTickets.remaining = tonumber(data.tickets) or 0
+    if bossTickets.remaining < 1 then
+        bossTickets.note = "No cooldown tickets"
+        bossTickets.nextAt = os.clock() + 30
+        renderBossTickets()
+        return nil
+    end
+    -- The server's options are authoritative; local cooldown estimates alone never spend a ticket.
+    for offset = 1, #rows do
+        local row = rows[(cursor + offset - 1) % #rows + 1]
+        if row.selected and not row.elf and (os.clock() >= row.nextAt
+            or (row.cooldownKnown and row.cooldownUntil > os.clock() and row.nextAt <= row.cooldownUntil + 1)) then
+            for _, option in ipairs(if type(data.options) == "table" then data.options else {}) do
+                if option.kind == "boss" and option.key == row.folder and (tonumber(option.remaining) or 0) > 0 then
+                    if not alive or Fluent.Unloaded or not enabled or not bossTickets.enabled or pending
+                        or not row.selected or not notifications.CanStartFight() then return nil end
+                    bossTickets.nextAt = os.clock() + 30
+                    local redeemed, result = pcall(function()
+                        return packets.CooldownSkipRedeem:Fire({kind = "boss", key = row.folder})
+                    end)
+                    if redeemed and type(result) == "table" and result.ok == true then
+                        bossTickets.used += 1
+                        bossTickets.remaining = tonumber(result.tickets) or math.max(0, bossTickets.remaining - 1)
+                        setCooldown(row.folder, 0)
+                        row.nextAt = 0
+                        bossTickets.note = "Used ticket: " .. row.name
+                        renderBossTickets()
+                        if alive and not Fluent.Unloaded and enabled and bossTickets.enabled and row.selected then return row end
+                        return nil
+                    end
+                    -- A lost response may have consumed a ticket. Re-query later instead of blindly redeeming again.
+                    bossTickets.note = "Ticket not confirmed; recheck in 30 seconds"
+                    renderBossTickets()
+                    return nil
+                end
+            end
+        end
+    end
+    bossTickets.note = "Waiting for an eligible selected boss cooldown"
+    renderBossTickets()
+    return nil
+end
+
 local function tickRotation()
     setthreadidentity(8)
     if not enabled then return end
@@ -2107,7 +2182,8 @@ local function tickRotation()
             break
         end
     end
-    if not candidate then return end
+    if not candidate then candidate = tryBossTicket() end
+    if not candidate or not enabled or not alive or Fluent.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
     if os.clock() - lastAttempt < (if row.elf then eventInterval else 2) then return end
     if row.elf then eventFight(row); return end
