@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.1"
+local SCRIPT_VERSION = "1.2"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -36,7 +36,7 @@ local eventTab = window:AddTab({Title = "Event Bosses", Icon = "snowflake"})
 local logTab = window:AddTab({Title = "Status", Icon = "list"})
 local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
 local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
-local weatherTab = window:AddTab({Title = "Weather", Icon = "cloud"})
+local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 local rows = {
     {folder = "Meliodas", name = "Demon Prince"},
@@ -82,6 +82,7 @@ local message = "Ready. Select bosses and their borders before enabling Auto Bos
 local connections = {}
 local cleanupTasks = {}
 local expedition: any = {enabled = false, weatherOnly = true, weathers = {}, note = "Off", queue = {}, claimed = 0, restarted = 0}
+local infiniteTools: any = {enabled = false, minFloor = 100, weathers = {}, note = "Off", slots = {}}
 local weatherTools: any = {rows = {}, dropdowns = {}, sort = "Rarity tier", webhook = false, notify = {}, url = "", note = "Off", sent = {}}
 local optionsByFolder = {}
 local wins, losses = 0, 0
@@ -124,6 +125,8 @@ local function status()
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
             claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue,
             weathers = table.clone(expedition.weathers), slots = expedition.slots, syncAge = expedition.syncedAt and os.clock() - expedition.syncedAt},
+        infinite = {enabled = infiniteTools.enabled, minFloor = infiniteTools.minFloor,
+            weathers = table.clone(infiniteTools.weathers), slots = infiniteTools.slots, weather = infiniteTools.weather, note = infiniteTools.note},
         weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note,
             weathers = table.clone(weatherTools.notify), sort = weatherTools.sort},
         krampus = {enabled = krampusRow.selected, note = krampusRow.note,
@@ -677,6 +680,100 @@ do
         if not row or row.luckMult == nil then return "Buff not observed yet" end
         return string.format("%gx Luck | +%g%% Luck | +%g%% Border Chance", row.luckMult, row.luckBonusPct or 0, row.borderBonusPct or 0)
     end
+    local infiniteSummary = weatherTab:AddParagraph({Title = "Current Infinite", Content = "Loading weather and floor..."})
+    local endOption = weatherTab:AddToggle("CCInfiniteAutoEnd", {
+        Title = "Auto end Infinite", Description = "End only Infinite slots when selected weather is active and the current floor reaches the minimum.", Default = false
+    })
+    endOption:OnChanged(function(value) infiniteTools.enabled = value == true end)
+    local minFloorOption = weatherTab:AddInput("CCInfiniteMinFloor", {
+        Title = "Minimum floor to end", Default = "100", Numeric = true, Finished = true
+    })
+    minFloorOption:OnChanged(function(value)
+        local number = tonumber(value)
+        infiniteTools.minFloor = if number and number == number and number < math.huge then math.max(1, math.floor(number)) else 100
+    end)
+    local endWeathers = weatherTab:AddDropdown("CCInfiniteEndWeathers", {
+        Title = "End Infinite in weather", Values = values(), Multi = true, Default = {}
+    })
+    endWeathers:OnChanged(function(value) infiniteTools.weathers = table.clone(value) end)
+    table.insert(weatherTools.dropdowns, endWeathers)
+    local function rendererStates()
+        assert(type(getupvalues) == "function", "Executor cannot read Infinite state")
+        for _, value in pairs(getupvalues(fightRenderer.HasFight)) do
+            if type(value) == "table" then
+                for slot = 1, 2 do
+                    local state = value[slot]
+                    if type(state) == "table" and state.isInfiniteMode == true and state.fightId then return value end
+                end
+            end
+        end
+        return {}
+    end
+    local function shouldEndInfinite(state, weather)
+        if not infiniteTools.enabled or type(state) ~= "table" or state.isInfiniteMode ~= true
+            or state.endRequested or not state.fightId then return false end
+        local floor = tonumber(state.floor)
+        if not floor or floor < infiniteTools.minFloor then return false end
+        for name, on in pairs(infiniteTools.weathers) do
+            if on and normalize(name) == normalize(weather) then return true end
+        end
+        return false
+    end
+    local endRetries = {}
+    local function updateInfinite()
+        local weather = client.GetActiveWeatherKey()
+        local row = weatherTools.rows[normalize(weather)]
+        infiniteTools.weather = row and row.name or tostring(weather or "Clear")
+        local states = rendererStates()
+        local lines = {"Weather: " .. infiniteTools.weather}
+        local slots = {}
+        for slot = 1, 2 do
+            local state = states[slot]
+            if type(state) == "table" and state.isInfiniteMode == true and fightRenderer.HasFight(slot) then
+                slots[slot] = {floor = tonumber(state.floor), fightId = state.fightId}
+                table.insert(lines, "Slot " .. slot .. " | Infinite floor: " .. tostring(state.floor or "Unknown"))
+            end
+        end
+        infiniteTools.slots = slots
+        infiniteTools.note = if not infiniteTools.enabled then "Off" else if next(slots) then "Waiting for selected weather and minimum floor" else "Waiting for Infinite"
+        for slot = 1, 2 do
+            local state = states[slot]
+            if shouldEndInfinite(state, client.GetActiveWeatherKey()) and (endRetries[slot] or 0) <= os.clock() then
+                -- Read and validate the same live state immediately before the native End action.
+                if rendererStates()[slot] == state and fightRenderer.HasFight(slot) then
+                    endRetries[slot] = os.clock() + 10
+                    state.endRequested = true
+                    local ok = pcall(function()
+                        packets.FightEndRequest:Fire(slot)
+                        if rendererStates()[slot] == state then
+                            importModule(modules.FightQueuePlayer).Cancel(slot)
+                            fightRenderer.Close(slot)
+                        end
+                    end)
+                    if ok then
+                        infiniteTools.note = "End requested: slot " .. slot .. ", floor " .. tostring(state.floor)
+                    else
+                        if rendererStates()[slot] == state then state.endRequested = false end
+                        infiniteTools.note = "End failed; retry in 10 seconds"
+                    end
+                end
+            end
+        end
+        if not next(slots) then table.insert(lines, "No active Infinite battle") end
+        table.insert(lines, "Auto end: " .. infiniteTools.note .. " | Minimum floor: " .. infiniteTools.minFloor)
+        infiniteSummary:SetDesc(table.concat(lines, "\n"))
+    end
+    task.spawn(function()
+        while alive and not Fluent.Unloaded do
+            setthreadidentity(8)
+            local ok = pcall(updateInfinite)
+            if not ok then
+                infiniteTools.note = "Infinite state unavailable; no end request sent"
+                infiniteSummary:SetDesc(infiniteTools.note)
+            end
+            task.wait(1)
+        end
+    end)
     local details = weatherTab:AddParagraph({Title = "Weather rarity / buffs", Content = "Loading"})
     weatherTab:AddParagraph({Title = "Weather sorting", Content = "Highest first. Rarity uses the game's tier ranking, not an exact spawn probability. Buff sorting uses observed server values; unknown values are last. Limited events are separate from weather."})
     local function refresh()
@@ -1093,7 +1190,7 @@ local configOK, configError = pcall(function()
         if not ok or type(decoded) ~= "table" or type(decoded.objects) ~= "table" then return false, "decode error" end
         local function priority(option)
             if option.idx == "CCMultiEnabled" then return 4 end
-            if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" then return 3 end
+            if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
         end
