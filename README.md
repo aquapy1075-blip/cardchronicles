@@ -38,3 +38,7 @@ Execute `footprints-guide.luau` for a yellow tracer, marker, and distance label 
 `christmas-gift-esp.luau` is the separate Gift ESP script. Use the integrated version above when running Multi Boss.
 
 The integrated script loads Fluent and its SaveManager from the upstream GitHub repository at runtime.
+
+## Card catalog
+
+[Card Atlas](catalog/index.html) contains 361 client card definitions with original abilities and acquisition sources. Open locally for offline search/filtering, or use the [CSV](catalog/cards.csv). Includes historic events, dev cards and combat summons with availability notes; 28 Unsealed routes are explicitly marked as not fully verified. See [catalog documentation](catalog/README.md) for scope and provenance.
