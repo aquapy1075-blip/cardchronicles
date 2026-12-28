@@ -345,4 +345,12 @@ check(P.team(one,defs,opts,true).sup[1]==2,"Witch outranks a higher-border suppo
 check(P.pick({offers={5,4},borders={"Chronicle","Base"}},{supDeck={}},defs,opts,true).option==2,"Draft first Witch")
 hamon.dead=true
 check(not table.find(P.team(squad,defs,opts,true).atk,6),"Never field dead Hamon")
+defs[991]={name="Shining One",type="Attack"}
+local pair=base()
+pair.run={stage=2,pendingReward=true,deck={card(13,"Chronicle"),card(991,"Magmatic"),card(16),card(3),card(8)}}
+check(P.plan(pair,{},defs,cfg,{}).args[1].target==2,"Finish second carry before newly drafted Fire Fist")
+pair.run.deck[2].dead=true
+pair.run.reviveLeft=1
+check(P.plan(pair,{},defs,cfg,{}).args[1].option=="revive","Rescue a short lineup first")
+check(P.pick({offers={1,20}},{deck={card(13),card(9),card(3)}},defs,{},false).option==2,"Two carries favor a second distinct helper")
 print('PASS: '..passed..' dungeon policy checks')

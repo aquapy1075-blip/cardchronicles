@@ -200,7 +200,7 @@ function P.team(run, defs, opts, boss, previous, losses)
         for i = 2, math.min(3,#rear) do
             local helper = rear[i]
             local displaced = combat[6-i]
-            if seen[helper.c.id] or helper.score < 275 or (displaced and helper.score <= displaced.score) then break end
+            if seen[helper.c.id] or helper.score < 265 or (displaced and helper.score + 40 <= displaced.score) then break end
             reserve = i
             seen[helper.c.id] = true
         end
@@ -379,6 +379,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         end
     end
     local needRear = not support and attackers > 0 and helpers < (opts.rearSlots or 1)
+    local buildRear = not support and not opts.rearSlots and attackers >= 2 and helpers < 3
     local needCarry = not support and attackers == 0
     local needWitch = support
     if support then
@@ -393,6 +394,11 @@ function P.pick(offer, run, defs, opts, support, previous)
         card.kind = if support then "sup" else "atk"
         card.border = card.border or (offer.borders or {})[i] or (if support then "Abyssal" else "Base")
         local score = P.score(card, defs, opts, deck)
+        if buildRear and P.rear(card,defs) and (rearRatings[P.definition(card,defs).name] or 0)>=265 then
+            local duplicate=false
+            for _,owned in ipairs(deck) do if owned.id==card.id then duplicate=true; break end end
+            if not duplicate then score+=65 end
+        end
         if not bestScore or score > bestScore then bestIdx, bestScore, bestCard = i, score, card end
         if ((needWitch and P.definition(card,defs).name=="Witch of Envy") or (needRear and P.rear(card, defs)) or (needCarry and not P.rear(card, defs)))
             and (not neededScore or score > neededScore) then neededIdx, neededScore, neededCard = i, score, card end
@@ -615,6 +621,12 @@ function P.plan(state, opts, defs, config, memory)
         return action("DungeonAbandon", {}, "End on entering stage " .. endAt .. "; keep earned rewards")
     end
     if run.pendingReward then
+        local cap = #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1
+        local maxed = 0
+        for _,c in ipairs(run.deck or {}) do
+            if P.border(c)>=cap and not P.rear(c,defs) and not retreatOpener(c,defs) then maxed+=1 end
+        end
+        local buildingPair = (run.stage or 1)<=2 and maxed==1
         if (run.stage or 1) >= 2 then
             local ranked, alive = readiness(run, defs)
             local revives = tonumber(run.reviveLeft) or config.REVIVE_REWARD_PER_STAGE or 0
@@ -632,7 +644,7 @@ function P.plan(state, opts, defs, config, memory)
             end
             if revives > 0 then
                 for rank, entry in ipairs(ranked) do
-                    if run.deck[entry.index].dead and (rank <= 2 or alive < 5 or (rank == 3 and revives > 1)) then
+                    if run.deck[entry.index].dead and (rank <= 2 or alive < 5 or (rank == 3 and revives > 1 and not buildingPair)) then
                         local name = P.definition(run.deck[entry.index], defs).name
                         return action("DungeonRewardPick", {{option = "revive", target = entry.index}}, "Revive " .. tostring(name))
                     end
@@ -650,11 +662,15 @@ function P.plan(state, opts, defs, config, memory)
         end
         local target, highest
         for i, c in ipairs(run.deck or {}) do
-            if not c.dead and (c.hp or 1) > 0 and P.border(c) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
-                -- Border determines eligibility only. Earlier upgrades must not inflate future priority.
+            if not c.dead and (c.hp or 1) > 0 and P.border(c) < cap then
                 if P.definition(c, defs).name == "Noir" then target = i; break end
                 local score = abilityScore(c, defs)
-                if P.rear(c, defs) then score *= 0.35 end
+                if P.rear(c, defs) or retreatOpener(c,defs) then
+                    score *= 0.35
+                elseif buildingPair then
+                    -- Finish a viable second carry instead of restarting on every new draft.
+                    score += P.border(c)*40
+                end
                 if not highest or score > highest then target, highest = i, score end
             end
         end
