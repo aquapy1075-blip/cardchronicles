@@ -1,0 +1,38 @@
+name: Publish Card Atlas
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - catalog/index.html
+      - .github/workflows/catalog-pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: card-atlas-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage standalone catalog
+        run: |
+          mkdir public
+          cp catalog/index.html public/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v4

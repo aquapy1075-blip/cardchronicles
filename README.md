@@ -54,4 +54,6 @@ The integrated script loads Fluent and its SaveManager from the upstream GitHub 
 
 ## Card catalog
 
+[Open Card Atlas online](https://aquapy1075-blip.github.io/cardchronicles/) or share a specific card with **Copy link**.
+
 [Card Atlas](catalog/index.html) contains 361 client card definitions with original abilities and acquisition sources. Open locally for offline search/filtering, or use the [CSV](catalog/cards.csv). Includes historic events, dev cards and combat summons with availability notes; 28 Unsealed routes are explicitly marked as not fully verified. See [catalog documentation](catalog/README.md) for scope and provenance.

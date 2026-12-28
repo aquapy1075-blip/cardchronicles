@@ -1,5 +1,9 @@
 # Card Atlas
 
+[Browse the online catalog](https://aquapy1075-blip.github.io/cardchronicles/). Search, sort and filter, then share the browser URL for the current list or use **Copy link** for one card. For example, [Spy Couple](https://aquapy1075-blip.github.io/cardchronicles/?card=1000000250).
+
+The GitHub Pages workflow publishes only the standalone `catalog/index.html` when that file changes on master. Rebuild it with the command below after changing the template or data.
+
 Open [index.html](index.html) in a browser. It works offline and supports search by card name, original character, ability text, and acquisition source; category and exact-source filters; pagination; and filtered CSV export.
 
 - [cards.csv](cards.csv): UTF-8 BOM CSV for Excel, one row per card.
