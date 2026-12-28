@@ -2,8 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.19**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
-On touch screens, swipe the tab row horizontally and scroll the selected page vertically. The window fits the available screen space when the device rotates.
+**1.20** uses the embedded Kamio Mint UI adapted from Animon and ACZ. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
@@ -61,7 +60,7 @@ Execute `footprints-guide.luau` for a yellow tracer, marker, and distance label 
 
 `christmas-gift-esp.luau` is the separate Gift ESP script. Use the integrated version above when running Multi Boss.
 
-The integrated script loads Fluent and its SaveManager from the upstream GitHub repository at runtime.
+The integrated script loads only the SaveManager config add-on from the upstream GitHub repository at runtime.
 
 ## Card catalog
 

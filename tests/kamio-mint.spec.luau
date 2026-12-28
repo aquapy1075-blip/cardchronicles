@@ -1,0 +1,99 @@
+-- Exercise the native UI with a minimal Roblox property and event model.
+local function signal()
+    return {Connect=function(self,fn) self.fire=fn return {Disconnect=function() self.fire=nil end} end}
+end
+local function point(x,y) return {X=x,Y=y} end
+local function udim(x,y,w,h) return {X={Scale=x,Offset=y},Y={Scale=w,Offset=h}} end
+local input={InputBegan=signal(),InputChanged=signal(),InputEnded=signal(),GetFocusedTextBox=function() return nil end}
+local function instance(kind)
+    local o={kind=kind,AbsoluteSize=point(360,720),Visible=true,children={},signals={}}
+    for _,name in ipairs({"Activated","InputBegan","FocusLost"}) do o[name]=signal() end
+    function o:GetPropertyChangedSignal(k)
+        self.signals[k]=self.signals[k] or signal()
+        return self.signals[k]
+    end
+    function o:Destroy() self.Parent=nil end
+    function o:FindFirstChild(name)
+        for _,c in ipairs(self.children) do if c.Name==name and c.Parent then return c end end
+    end
+    return setmetatable(o,{__newindex=function(t,k,v)
+        if k=="Parent" and v then table.insert(v.children,t) end
+        rawset(t,k,v)
+    end})
+end
+local function find(obj,key)
+    if obj.Text==key then return obj end
+    for _,c in ipairs(obj.children) do
+        if c.Parent then
+            local result=find(c,key)
+            if result then return result end
+        end
+    end
+end
+local uiFactory=require("../kamio-mint")
+local env=getfenv(uiFactory)
+env.Instance={new=instance}
+env.game={GetService=function() return input end}
+env.Color3={fromRGB=function() return {Lerp=function() return {} end} end}
+env.UDim2={fromOffset=function(x,y) return udim(0,x,0,y) end,fromScale=function(x,y) return udim(x,0,y,0) end,new=udim}
+env.Vector2={new=point}
+env.UDim={new=point}
+env.Enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,key) return key end}) end})
+local guiParent=instance("PlayerGui")
+local ui,w=uiFactory({WaitForChild=function() return guiParent end},"1.20")
+for i=1,10 do w:AddTab({Title="Page "..i}) end
+local root=w.Root
+local gui=root.Parent
+w:SelectTab(1)
+local menu=find(root,"☰")
+assert(menu.Visible and not w.pages[1].link.Parent.Parent.Visible)
+menu.Activated.fire()
+assert(w.pages[1].link.Parent.Parent.Visible)
+for i,page in ipairs(w.pages) do
+    page.link.Activated.fire()
+    for j,p in ipairs(w.pages) do assert(p.frame.Visible==(i==j)) end
+end
+for _,size in ipairs({point(320,568),point(740,320),point(1280,720)}) do
+    gui.AbsoluteSize=size
+    gui.signals.AbsoluteSize.fire()
+    assert(root.Size.X.Offset<size.X and root.Size.Y.Offset<size.Y)
+end
+assert(not menu.Visible and w.pages[1].link.Parent.Parent.Visible)
+local tab=w.pages[1]:AddSection("Boss")
+local toggle=tab:AddToggle("CCMultiEnabled",{Title="Auto Boss",Default=false})
+local enabled
+toggle:OnChanged(function(v) enabled=v end)
+assert(enabled==false)
+find(toggle.frame,"").Activated.fire()
+assert(enabled and ui.Options.CCMultiEnabled.Value==true)
+local multi=tab:AddDropdown("Weather",{Title="Weather",Multi=true,Values={"Rain","Snow"},Default={"Snow"}})
+assert(multi.Value.Snow)
+find(multi.frame,"  ▾   Snow").Activated.fire()
+find(multi.frame,"      Rain").Activated.fire()
+assert(multi.Value.Rain and multi.Value.Snow)
+multi:SetValues({"Snow","Rain"})
+assert(multi.Value.Rain and multi.Value.Snow)
+local drop=tab:AddDropdown("Border",{Title="Border",Values={"Base","Gold"},Default=1})
+assert(drop.Value=="Base")
+drop:SetValue("Gold")
+assert(drop.Value=="Gold")
+local slider=tab:AddSlider("Level",{Title="Level",Default=4,Min=1,Max=4})
+slider:SetValue("2")
+assert(slider.Value==2)
+tab:AddInput("URL",{Title="URL"}):SetValue("test")
+tab:AddKeybind("Key",{Title="Key",Mode="Toggle",Default="RightControl"}):SetValue("A","Toggle")
+tab:AddParagraph({Title="Test"}):SetDesc("Ready")
+local clicked=false
+tab:AddButton({Title="Go",Callback=function() clicked=true end})
+w:Dialog({Title="Confirm",Content="Are you sure?",Buttons={{Title="Yes",Callback=function() clicked=true end}}})
+find(root,"Yes").Activated.fire()
+assert(clicked and not w.modal)
+ui:SetTheme("Aqua")
+ui:SetTheme("Light")
+w:Minimize()
+assert(not root.Visible)
+w:Minimize()
+assert(root.Visible)
+ui:Destroy()
+assert(ui.Unloaded and not gui.Parent and not input.InputChanged.fire)
+print("PASS Kamio Mint navigation, responsive layout, controls, dialogs and cleanup")
