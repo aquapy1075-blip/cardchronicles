@@ -118,6 +118,9 @@ return function(ctx)
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
             or (r.concluded == true and r.endReason == "cleared") then won = true end
         if won ~= nil then
+            local prior = if memory.lossStage == b.stage then memory.lossStreak or 0 else 0
+            memory.lossStage, memory.lossStreak = b.stage, if won then 0 else prior + 1
+            b.stageAfter = r.stage
             if not won then
                 if b.encounter == "boss" then
                     memory.bossCaps[b.stage] = math.max(1, b.level - 1)
@@ -154,6 +157,7 @@ return function(ctx)
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
         local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
+            version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
             team = r.team, fates = r.slots, cards = cards, record = runId ~= nil or state.settings.record}
         if runId then return battle end
@@ -165,7 +169,7 @@ return function(ctx)
         local r = s.run or {}
         local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
             reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
-            action = action.key, args = action.args, reason = action.note, stage = r.stage,
+            action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
         table.insert(history.decisions, entry)
@@ -270,6 +274,7 @@ return function(ctx)
                 end
                 if battle.encounter ~= "boss" then battle.level = nil end
                 log("DungeonNodeSelect", {nodeId = battle.node, encounter = battle.encounter, difficulty = battle.level}, start)
+                battle.stageAfter = r.stage
                 battle.livesAfter, battle.deckAfter, battle.supportsAfter = r.lives, r.deck, r.supDeck
                 P.recordBattleResult(history,battle,not lost)
                 changed = true
@@ -348,6 +353,7 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.lossStage, memory.lossStreak = nil, 0
             memory.lastTeam = nil
             memory.nodeLosses = {}
             memory.rerolled = false

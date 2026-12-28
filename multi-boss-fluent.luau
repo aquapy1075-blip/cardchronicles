@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.11"
+local SCRIPT_VERSION = "1.12"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1230,6 +1230,7 @@ function P.recordBattleResult(history, battle, won)
     history.battles = (history.battles or 0) + 1
     table.insert(history.recent, {source = battle.source, runId = battle.runId, node = battle.node, key = battle.key, won = won, dungeon = battle.dungeon,
         stage = battle.stage, encounter = battle.encounter, level = battle.level,
+        version = battle.version, endless = battle.endless, stageAfter = battle.stageAfter,
         team = battle.team, fates = battle.fates, cards = battle.cards,
         livesBefore = battle.lives, livesAfter = battle.livesAfter,
         deckAfter = battle.deckAfter, supportsAfter = battle.supportsAfter})
@@ -1364,7 +1365,9 @@ function P.fateSlot(run, opts, config)
     end
     return slot, wanted
 end
-function P.team(run, defs, opts, boss, previous)
+function P.team(run, defs, opts, boss, previous, losses)
+    local late = (tonumber(run.stage) or 1) >= 3
+    local retries = if late then (losses or 0) else 0
     local combat, rear, supports = {}, {}, {}
     for i, c in ipairs(run.deck or {}) do
         if c.dead ~= true and (tonumber(c.hp) or 1) > 0 then
@@ -1422,6 +1425,22 @@ function P.team(run, defs, opts, boss, previous)
         if a.score == b.score then return a.i < b.i end
         return if boss then a.score > b.score else a.score < b.score
     end)
+    -- Preserve the regular opening. Change the front pair on a late retry,
+    -- including when the map forces the same encounter.
+    if retries > 0 and take >= 2 then
+        local first, second = combat[1], combat[2]
+        local swap = if boss then retries % 2 == 1 else retries % 2 == 0
+        if (first.c.hp or 1) < 0.45 then
+            local opener = if retries % 2 == 0 and take >= 3 and (combat[3].c.hp or 1) >= 0.45 then combat[3] else second
+            if (opener.c.hp or 1) >= 0.45 then first, second = opener, first end
+        elseif swap and (second.c.hp or 1) >= 0.45 then
+            first, second = second, first
+        end
+        table.remove(chosen, table.find(chosen, first))
+        table.remove(chosen, table.find(chosen, second))
+        table.insert(chosen, 1, second)
+        table.insert(chosen, 1, first)
+    end
     -- Partner Killer assists the unit immediately ahead. Keep support targeting
     -- independent of formation and keep Fairy Queen at the back.
     for slot, v in ipairs(chosen) do
@@ -1474,6 +1493,17 @@ function P.team(run, defs, opts, boss, previous)
             if not supports[nextSupport] then break end
             payload.sup[slot] = supports[nextSupport].i
             nextSupport += 1
+        end
+    end
+    -- A stage transition alone never breaks a pairing. After losing, redirect
+    -- Witch's on-entry protection from a reserve to the best live attacker.
+    if retries > 0 and targets[1] and not P.rear(targets[1].c, defs) then
+        local carry = table.find(payload.atk, targets[1].i)
+        for slot, idx in pairs(payload.sup) do
+            if P.definition(run.supDeck[idx], defs).name == "Witch of Envy" then
+                payload.sup[carry], payload.sup[slot] = idx, payload.sup[carry]
+                break
+            end
         end
     end
     return payload
@@ -1618,7 +1648,10 @@ function P.path(run, defs, memory)
     for _, id in ipairs(run.reachable or {}) do
         local score = evaluate(id, 0)
         local lost = losses[tostring(stage) .. ":" .. tostring(id)] or 0
-        if score and (not fewestLosses or lost < fewestLosses or (lost == fewestLosses and better(score, bestScore))) then
+        -- One loss on a normal path should not divert a weak team into a late elite.
+        local eliteDelta = if stage >= 3 and bestScore and score then score[1] - bestScore[1] else 0
+        if score and (eliteDelta > 0 or (eliteDelta == 0 and
+            (not fewestLosses or lost < fewestLosses or (lost == fewestLosses and better(score, bestScore))))) then
             bestId, bestScore, fewestLosses = id, score, lost
         end
     end
@@ -1683,6 +1716,12 @@ function P.plan(state, opts, defs, config, memory)
         if (run.stage or 1) >= 2 then
             local ranked, alive = readiness(run, defs)
             local revives = tonumber(run.reviveLeft) or config.REVIVE_REWARD_PER_STAGE or 0
+            local lead = ranked[1]
+            if run.stage >= 3 and alive >= 5 and lead and lead.hp > 0 and lead.hp < 0.45
+                and (tonumber(run.respiteLeft) or 0) > 0 then
+                return action("DungeonRewardPick", {{option = "respite", target = lead.index}},
+                    "Heal critical carry: " .. tostring(P.definition(run.deck[lead.index], defs).name))
+            end
             if revives > 0 then
                 for rank, entry in ipairs(ranked) do
                     if run.deck[entry.index].dead and (rank <= 3 or alive < 5) then
@@ -1761,7 +1800,8 @@ function P.plan(state, opts, defs, config, memory)
     local node = (run.nodes or {})[nodeId]
     if not node then return nil, "Unreadable dungeon node" end
     if node.t == "normal" or node.t == "elite" or node.t == "boss" or node.t == "mystery" then
-        local team = P.team(run, defs, opts, node.t == "boss" or node.t == "elite", memory.lastTeam)
+        local losses = if memory.lossStage == run.stage then memory.lossStreak else 0
+        local team = P.team(run, defs, opts, node.t == "boss" or node.t == "elite", memory.lastTeam, losses)
         if team.atk[1] == 0 then return nil, "No living attack cards; manual recovery required" end
         if not P.sameTeam(team, run.team) then return action("DungeonSetTeam", {team}, "Rebuild team: carry + rear helpers + attached supports") end
     end
@@ -1894,6 +1934,9 @@ return function(ctx)
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
             or (r.concluded == true and r.endReason == "cleared") then won = true end
         if won ~= nil then
+            local prior = if memory.lossStage == b.stage then memory.lossStreak or 0 else 0
+            memory.lossStage, memory.lossStreak = b.stage, if won then 0 else prior + 1
+            b.stageAfter = r.stage
             if not won then
                 if b.encounter == "boss" then
                     memory.bossCaps[b.stage] = math.max(1, b.level - 1)
@@ -1930,6 +1973,7 @@ return function(ctx)
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
         local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
+            version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
             team = r.team, fates = r.slots, cards = cards, record = runId ~= nil or state.settings.record}
         if runId then return battle end
@@ -1941,7 +1985,7 @@ return function(ctx)
         local r = s.run or {}
         local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
             reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
-            action = action.key, args = action.args, reason = action.note, stage = r.stage,
+            action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
         table.insert(history.decisions, entry)
@@ -2046,6 +2090,7 @@ return function(ctx)
                 end
                 if battle.encounter ~= "boss" then battle.level = nil end
                 log("DungeonNodeSelect", {nodeId = battle.node, encounter = battle.encounter, difficulty = battle.level}, start)
+                battle.stageAfter = r.stage
                 battle.livesAfter, battle.deckAfter, battle.supportsAfter = r.lives, r.deck, r.supDeck
                 P.recordBattleResult(history,battle,not lost)
                 changed = true
@@ -2124,6 +2169,7 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.lossStage, memory.lossStreak = nil, 0
             memory.lastTeam = nil
             memory.nodeLosses = {}
             memory.rerolled = false

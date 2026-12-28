@@ -224,9 +224,48 @@ check(P.pick(protect.draft,protect,defs,{},false).option==0,"Skip when boss rese
 check(P.pick({offers={4}},protect,defs,{},true,previous).option==0,"Never replace attached supports")
 local paired=P.team(protect,defs,{},true,previous)
 check(paired.sup[table.find(paired.atk,2)]==1 and paired.sup[table.find(paired.atk,1)]==2,"Support stays with attacker after reordering")
+local late=base()
+late.run={stage=3,deck={card(13,'Chronicle',0.27),card(7,'Gold'),card(17),card(6),card(8),fallen},
+    supDeck={card(4),card(5)},pendingReward=true,reviveLeft=1,respiteLeft=1}
+fallen.dead=true;fallen.hp=0;fallen.border='Gold'
+local opt={endAt=4,protect=true}
+local rescue=P.plan(late,opt,defs,cfg,{}).args[1]
+check(rescue.option=='respite' and rescue.target==1,'Heal critical Noir before reviving a reserve with five alive')
+late.run.respiteLeft=0
+check(P.plan(late,opt,defs,cfg,{}).args[1].option=='revive','Never spend exhausted respite')
+late.run.respiteLeft=1; late.run.deck[4].dead=true
+check(P.plan(late,opt,defs,cfg,{}).args[1].option=='revive','Recover missing fifth slot first')
+late.run.deck[4].dead=false; late.run.deck[1].hp=0.8; late.run.pendingReward=nil
+late.run.team={atk={1,2,3,4,5},sup={[1]=2,[3]=1}}
+late.run.nodes={e={t='elite',edges={'b'}},b={t='boss'}};late.run.reachable={'e'}
+local first=P.team(late.run,defs,opt,true)
+check(first.atk[1]==1 and first.sup[1]==2,'Do not break active pairings on entering stage three')
+late.run.team=first
+local retry={lossStage=3,lossStreak=1}
+local change=P.plan(late,opt,defs,cfg,retry)
+check(change.key=='DungeonSetTeam','Rebuild after losing on forced elite')
+local changed=change.args[1]
+check(changed.atk[2]==1 and changed.sup[2]==1 and changed.sup[table.find(changed.atk,3)]==2,'Move shield to carry without losing other support')
+late.run.team=changed
+check(P.plan(late,opt,defs,cfg,retry).key=='DungeonNodeSelect','Stable retry team can enter combat')
+retry.lossStreak=2
+check(P.plan(late,opt,defs,cfg,retry).args[1].atk[1]==1,'Second retry changes opener again')
+local normal=P.team(late.run,defs,opt,false)
+check(normal.atk[4]==1,'Keep the normal opening until a confirmed loss')
+check(P.team(late.run,defs,opt,false,nil,1).atk[1]==1,'Switch normal opener after a loss')
+late.run.deck[1].hp=0.27
+local low1=P.team(late.run,defs,opt,false,nil,1)
+local low2=P.team(late.run,defs,opt,false,nil,2)
+check(low1.atk[1]~=low2.atk[1] and low1.atk[1]~=1 and low2.atk[1]~=1,'Rotate healthy openers ahead of critical Noir')
+route.stage=3; route.nodes.n.t='normal'
+check(P.path(route,defs,{nodeLosses={['3:n']=1}})=='n','A late normal loss does not force an elite detour')
+route.reachable={'n','e'}
+check(P.path(route,defs,{nodeLosses={['3:n']=1}})=='n','Avoid elite independent of branch order')
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")
 for i=1,70 do P.recordBattleResult(h,{key=tostring(i)},true) end
 check(#h.recent==50,"Bound battle history")
+P.recordBattleResult(h,{key='endless',version='test',endless=true,stage=3,stageAfter=4},true)
+check(h.recent[50].endless and h.recent[50].version=='test' and h.recent[50].stageAfter==4,'Keep mode, version and actual stage transition')
 print('PASS: '..passed..' dungeon policy checks')
