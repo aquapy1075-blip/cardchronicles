@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.18"
+local SCRIPT_VERSION = "1.19"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -24,8 +24,10 @@ local oldControl = player:FindFirstChild("_CCMultiBossControl")
 if oldControl then oldControl:Destroy() end
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+local touchLayout = game:GetService("UserInputService").TouchEnabled
+local subtitle = (if touchLayout then "v" else "Multi Boss | v") .. SCRIPT_VERSION
 local window = Fluent:CreateWindow({
-    Title = "Card Chronicles", SubTitle = "Multi Boss | v" .. SCRIPT_VERSION,
+    Title = if touchLayout then "CC" else "Card Chronicles", SubTitle = subtitle,
     TabWidth = 130, Size = UDim2.fromOffset(540, 420),
     Acrylic = false, Theme = "Dark", MinimizeKey = Enum.KeyCode.RightControl
 })
@@ -39,6 +41,7 @@ local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
 local dungeonTab = window:AddTab({Title = "Dungeon", Icon = "castle"})
 local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
+window:SelectTab(1)
 local rows = {
     {folder = "Meliodas", name = "Demon Prince"},
     {folder = "Whitebeard", name = "Strongest Man"},
@@ -162,6 +165,64 @@ do
     layer.Parent = window.Root.Parent
     table.insert(cleanupTasks, function() layer:Destroy() end)
 
+    if touchLayout then
+        local root, tabs = window.Root, window.TabHolder
+        local rail = tabs.Parent
+        rail.Position = UDim2.fromOffset(8, 46)
+        rail.Size = UDim2.new(1, -16, 0, 40)
+        for _, child in ipairs(rail:GetChildren()) do
+            if child ~= tabs and child:IsA("GuiObject") then child.Visible = false end
+        end
+        for _, tab in ipairs(tabs:GetChildren()) do
+            if tab:IsA("GuiButton") then tab.Size = UDim2.fromOffset(126, 34) end
+        end
+        tabs.UIListLayout.FillDirection = Enum.FillDirection.Horizontal
+        tabs.ScrollingDirection = Enum.ScrollingDirection.X
+        tabs.AutomaticCanvasSize = Enum.AutomaticSize.X
+        tabs.ScrollBarThickness = 3
+        tabs.ScrollBarImageTransparency = 0.35
+        window.TabDisplay.Visible = false
+
+        -- Keep Fluent's tab selection and scroll frames, but skip its CanvasGroup
+        -- render target on touch devices. Motors still reference the empty group.
+        local holder = window.ContainerHolder
+        if holder:IsA("CanvasGroup") then
+            local content = Instance.new("Frame")
+            content.Name = "CCTouchContent"
+            content.BackgroundTransparency = 1
+            content.Position = UDim2.fromOffset(10, 91)
+            content.Size = UDim2.new(1, -20, 1, -100)
+            content.Parent = root
+            for _, page in ipairs(holder:GetChildren()) do
+                if page:IsA("ScrollingFrame") then
+                    page.Parent = content
+                    page.ScrollBarImageTransparency = 0.4
+                end
+            end
+            holder.Visible = false
+        else
+            local content = window.ContainerCanvas or holder
+            content.Position = UDim2.fromOffset(10, 91)
+            content.Size = UDim2.new(1, -20, 1, -100)
+        end
+
+        local limit = Instance.new("UISizeConstraint", root)
+        local function fit()
+            local size = layer.AbsoluteSize
+            if size.X <= 0 or size.Y <= 0 then return end
+            local w = math.min(510, math.floor(size.X * 0.94))
+            local h = math.min(410, math.floor(size.Y * 0.88))
+            limit.MaxSize = Vector2.new(w, h)
+            window.Size = UDim2.fromOffset(w, h)
+            window.Position = UDim2.fromOffset(math.floor((size.X-w)/2), math.floor((size.Y-h)/2))
+            root.Size, root.Position = window.Size, window.Position
+        end
+        window.TitleBar.MaxButton.Frame.Visible = false
+        window.TitleBar.MinButton.Frame.Position = UDim2.new(1, -40, 0, 4)
+        fit()
+        table.insert(connections, layer:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+    end
+
     local button = Instance.new("TextButton")
     button.Name = "CCMenuShortcut"
     button.Size = UDim2.fromOffset(46, 46)
@@ -230,7 +291,7 @@ do
     end)
 end
 do
-    local prefix = "Multi Boss | v" .. SCRIPT_VERSION
+    local prefix = subtitle
     local bar = window.TitleBar and window.TitleBar.Frame
     local label, fallback
     if bar then
@@ -258,7 +319,7 @@ do
             ok, ping = pcall(function() return player:GetNetworkPing() * 1000 end)
         end
         local value = if ok and ping >= 0 and ping < math.huge then tostring(math.round(ping)) else "--"
-        local metrics = "Ping " .. value .. " ms | " .. fps .. " FPS"
+        local metrics = (if touchLayout then "" else "Ping ") .. value .. " ms | " .. fps .. " FPS"
         if label then label.Text = prefix .. " | " .. metrics else fallback:SetDesc(metrics) end
     end)
     table.insert(connections, connection)
@@ -3786,6 +3847,5 @@ task.spawn(function()
         task.wait(0.15)
     end
 end)
-window:SelectTab(1)
 Fluent:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Tap CC to toggle the menu. Drag to move it. Keyboard: Right Ctrl.", Duration = 6})
 

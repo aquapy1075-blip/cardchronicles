@@ -2,7 +2,8 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.18**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
+The window subtitle and Settings show version **1.19**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
+On touch screens, swipe the tab row horizontally and scroll the selected page vertically. The window fits the available screen space when the device rotates.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
