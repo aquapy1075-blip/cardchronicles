@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.13"
+local SCRIPT_VERSION = "1.14"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -390,6 +390,8 @@ master:OnChanged(function(value)
     end
 end)
 for index, row in ipairs(rows) do
+    if index % 3 == 0 then task.wait() end
+    if not alive or Fluent.Unloaded then return end
     row.selected, row.border, row.nextAt, row.note = false, "Base", 0, ""
     row.cooldownUntil, row.cooldownKnown = 0, false
     local section = (if row.elf then eventTab else bossesTab):AddSection(row.name)
@@ -703,6 +705,7 @@ do
         Title = "End Infinite in weather", Values = values(), Multi = true, Default = {}
     })
     endWeathers:OnChanged(function(value) infiniteTools.weathers = table.clone(value) end)
+    endWeathers._ccOrder = table.concat(values(), "\n")
     table.insert(weatherTools.dropdowns, endWeathers)
     local function rendererStates()
         assert(type(getupvalues) == "function", "Executor cannot read Infinite state")
@@ -726,7 +729,76 @@ do
         end
         return false
     end
-    local endRetries = {}
+    local makeEnd = (function()
+-- BEGIN INFINITE END
+-- Both the automatic and confirmed manual paths must still refer to the same battle.
+return function(ctx)
+    local nextTry = {}
+    local function current(slot, state, id)
+        return ctx.alive() and type(state) == "table" and id ~= nil and state.fightId == id
+            and state.isInfiniteMode == true and not state.endRequested
+            and ctx.read()[slot] == state and ctx.active(slot)
+    end
+    local function request(slot, state, id)
+        if not current(slot, state, id) then return false, "Battle changed or already ending." end
+        if (nextTry[slot] or 0) > os.clock() then return false, "Please wait before trying again." end
+        nextTry[slot] = os.clock() + 10
+        state.endRequested = true
+        local sent = pcall(ctx.send, slot)
+        if not sent then
+            state.endRequested = false
+            return false, "End request failed. Check the battle before retrying."
+        end
+        -- A UI cleanup error must not trigger another end request.
+        pcall(function()
+            if ctx.alive() and ctx.read()[slot] == state and state.fightId == id then
+                ctx.cancel(slot)
+                if ctx.read()[slot] == state and state.fightId == id then ctx.close(slot) end
+            end
+        end)
+        return true, "End requested: slot " .. slot .. ", floor " .. tostring(state.floor or "?")
+    end
+    local function prompt()
+        local states = ctx.read()
+        local buttons, lines = {}, {}
+        for slot = 1, 2 do
+            local state = states[slot]
+            local id = type(state) == "table" and state.fightId
+            if id and current(slot, state, id) then
+                local chosen = slot
+                table.insert(lines, "Slot " .. chosen .. " | Floor " .. tostring(state.floor or "?"))
+                table.insert(buttons, {Title = "End slot " .. chosen, Callback = function()
+                    if not ctx.alive() then return end
+                    local _, message = request(chosen, state, id)
+                    ctx.notify(message)
+                end})
+            end
+        end
+        if #buttons == 0 then ctx.notify("No active Infinite battle to end."); return end
+        table.insert(buttons, {Title = "Cancel", Callback = function() end})
+        ctx.dialog({Title = "End Infinite?", Content = table.concat(lines, "\n")
+            .. "\nEnd the selected run now, regardless of weather or minimum floor?", Buttons = buttons})
+    end
+    return request, prompt
+end
+-- END INFINITE END
+    end)()
+    local function endNotice(message)
+        Fluent:Notify({Title = "End Infinite", Content = message, Duration = 5})
+    end
+    local endRun, promptEnd = makeEnd({
+        alive = function() return alive and not Fluent.Unloaded end,
+        read = rendererStates, active = fightRenderer.HasFight,
+        send = function(slot) packets.FightEndRequest:Fire(slot) end,
+        cancel = function(slot) importModule(modules.FightQueuePlayer).Cancel(slot) end,
+        close = function(slot) fightRenderer.Close(slot) end,
+        notify = endNotice, dialog = function(options) window:Dialog(options) end,
+    })
+    weatherTab:AddButton({Title = "End Infinite", Description = "Confirm the slot and floor before ending.",
+        Callback = function()
+            setthreadidentity(8)
+            if not pcall(promptEnd) then endNotice("Could not read Infinite. No end request sent.") end
+        end})
     local function updateInfinite()
         local weather = client.GetActiveWeatherKey()
         local row = weatherTools.rows[normalize(weather)]
@@ -745,25 +817,9 @@ do
         infiniteTools.note = if not infiniteTools.enabled then "Off" else if next(slots) then "Waiting for selected weather and minimum floor" else "Waiting for Infinite"
         for slot = 1, 2 do
             local state = states[slot]
-            if shouldEndInfinite(state, client.GetActiveWeatherKey()) and (endRetries[slot] or 0) <= os.clock() then
-                -- Read and validate the same live state immediately before the native End action.
-                if rendererStates()[slot] == state and fightRenderer.HasFight(slot) then
-                    endRetries[slot] = os.clock() + 10
-                    state.endRequested = true
-                    local ok = pcall(function()
-                        packets.FightEndRequest:Fire(slot)
-                        if rendererStates()[slot] == state then
-                            importModule(modules.FightQueuePlayer).Cancel(slot)
-                            fightRenderer.Close(slot)
-                        end
-                    end)
-                    if ok then
-                        infiniteTools.note = "End requested: slot " .. slot .. ", floor " .. tostring(state.floor)
-                    else
-                        if rendererStates()[slot] == state then state.endRequested = false end
-                        infiniteTools.note = "End failed; retry in 10 seconds"
-                    end
-                end
+            if shouldEndInfinite(state, client.GetActiveWeatherKey()) then
+                local _, message = endRun(slot, state, state.fightId)
+                infiniteTools.note = message
             end
         end
         if not next(slots) then table.insert(lines, "No active Infinite battle") end
@@ -796,8 +852,12 @@ do
             -- Fluent rebuilds dropdown widgets when sorting or learning a new buff.
             -- Keep an independent copy and reapply it after rebuilding the list.
             local selected = table.clone(drop.Value)
-            drop:SetValues(table.clone(names))
-            drop:SetValue(selected)
+            local order = table.concat(names, "\n")
+            if drop._ccOrder ~= order then
+                drop._ccOrder = order
+                drop:SetValues(table.clone(names))
+                drop:SetValue(selected)
+            end
         end
     end
     local sortOption = weatherTab:AddDropdown("CCWeatherSort", {Title = "Sort weather by", Values = {"Rarity tier", "Luck multiplier", "Luck bonus", "Border bonus"}, Default = 1})
@@ -812,6 +872,7 @@ do
     local rareOption = weatherTab:AddDropdown("CCWeatherNotifyTypes", {Title = "Notify for weather", Values = values(), Multi = true,
         Default = {"Resurrected", "Manga", "Celestial's Domain", "Great Cataclysm", "Blizzard", "Blood Rain"}})
     rareOption:OnChanged(function(value) weatherTools.notify = table.clone(value); settingsRevision += 1 end)
+    rareOption._ccOrder = table.concat(values(), "\n")
     table.insert(weatherTools.dropdowns, rareOption)
     local urlOption = weatherTab:AddInput("CCWeatherWebhookURL", {Title = "Webhook URL", Default = "", Placeholder = "https://discord.com/api/webhooks/...", Finished = true})
     urlOption:OnChanged(function(value) weatherTools.url = tostring(value):match("^%s*(.-)%s*$"); settingsRevision += 1 end)
@@ -957,6 +1018,7 @@ do
     local weatherToggle = expeditionTab:AddToggle("CCExpeditionWeatherOnly", {Title = "Only claim in selected weather", Default = true})
     local weatherValues = weatherTools.values()
     local filters = expeditionTab:AddDropdown("CCExpeditionWeathers", {Title = "Allowed claim weather", Values = weatherValues, Multi = true, Default = {}})
+    filters._ccOrder = table.concat(weatherValues, "\n")
     table.insert(weatherTools.dropdowns, filters)
     local function normalize(value)
         return weatherTools.normalize(value)
@@ -2393,15 +2455,36 @@ function P.slot(layout, card)
     return 0, index
 end
 
+function P.matches(labels, query)
+    local result, count = {}, 0
+    local terms = {}
+    for term in query:lower():gmatch("%S+") do table.insert(terms, term) end
+    for _, label in ipairs(labels) do
+        local lower, ok = label:lower(), true
+        for _, term in ipairs(terms) do
+            if not lower:find(term, 1, true) then ok = false; break end
+        end
+        if ok then
+            count += 1
+            if #result < 12 then table.insert(result, label) end
+        end
+    end
+    return result, count
+end
+
 function P.init(ctx)
     local tab, state, cfg, packets = ctx.tab, ctx.state, ctx.config, ctx.packets
     local cards, labels, goals = {}, {}, {}
     local function refresh()
         local nextCards, names = {}, {}
         local excluded = {devCards = true, summons = true, TutorialStarters = true, CodeRewards = true}
-        for _, row in ipairs(ctx.rows()) do
+        local definitions = {}
+        for i, row in ipairs(ctx.rows()) do
+            if i % 100 == 0 and ctx.yieldFrame then ctx.yieldFrame() end
             if not tonumber(row.id) then continue end
-            local def, group = ctx.find(tonumber(row.id))
+            local id = tonumber(row.id)
+            if not definitions[id] then definitions[id] = {ctx.find(id)} end
+            local def, group = table.unpack(definitions[id])
             if def and def.type == "Attack" and not excluded[group] and not (def.isSummon or def.isCustom or def.isDev
                 or def.devOnly or def.isDeveloperOnly or def.isDeveloperCard or def.isSupport) then
                 local border = row.border or "Base"
@@ -2413,18 +2496,56 @@ function P.init(ctx)
         table.sort(names)
         cards, labels = nextCards, names
     end
-    refresh()
-    local picker = tab:AddDropdown("CCPotentialCard", {Title = "Attack card", Values = labels, AllowNull = true})
+    -- Build only a short result list. Fluent creates a widget for every value.
+    local search = tab:AddInput("CCPotentialSearch", {Title = "Search cards", Default = "",
+        Placeholder = "Card name or border", Finished = false})
+    local picker = tab:AddDropdown("CCPotentialCard", {Title = "Attack card", Values = {}, AllowNull = true})
+    local hint = tab:AddParagraph({Title = "Card search", Content = "Type a name or click Refresh cards."})
+    local generation, loaded = 0, false
+    state.restore = function(label)
+        if type(label) == "string" and label ~= "" then
+            generation += 1
+            picker:SetValues({label})
+            picker:SetValue(label)
+        end
+    end
+    local function filter(query, force)
+        if state.enabled then return end
+        generation += 1
+        local token = generation
+        ctx.defer(function()
+            local function current() return ctx.alive() and generation == token and not state.enabled end
+            if not current() then return end
+            if force or not loaded then
+                local ok = pcall(refresh)
+                if not current() then return end
+                if not ok then hint:SetDesc("Inventory unavailable. Refresh cards to retry."); return end
+                loaded = #labels > 0
+            end
+            local results, count = P.matches(labels, query)
+            local previous = picker.Value
+            if not table.find(results, previous) then picker.Value = nil end
+            picker:SetValues(results)
+            picker:SetValue(if table.find(results, previous) then previous else nil)
+            hint:SetDesc(if count == 0 then "No match. Try a different name or refresh cards."
+                elseif count > #results then "Showing 12 of " .. count .. ". Type more to narrow the list."
+                else tostring(count) .. " matching cards")
+        end)
+    end
+    search:OnChanged(function(value)
+        if type(value) == "string" and (value ~= "" or loaded or generation > 0) then filter(value, false) end
+    end)
     tab:AddButton({Title = "Refresh cards", Callback = function()
         if state.enabled then return end
-        refresh()
-        picker:SetValues(labels)
+        filter(search.Value or "", true)
     end})
     local grades = {"Off"}
     local purple = "Purple (above S+)"
     local function display(grade) return if grade == "誤" then purple else grade end
     for i = #cfg.VARIANTS, 1, -1 do table.insert(grades, display(cfg.VARIANTS[i])) end
     for _, key in ipairs(stats) do
+        if ctx.yieldFrame then ctx.yieldFrame() end
+        if not ctx.alive() then return end
         goals[key] = tab:AddDropdown("CCPotentialGoal" .. key, {Title = key .. " minimum", Values = grades, Default = 1})
     end
     local cap = tab:AddInput("CCPotentialLimit", {Title = "Roll limit per start (0 = unlimited)", Default = "0", Numeric = true, Finished = true})
@@ -2449,21 +2570,28 @@ function P.init(ctx)
         revision += 1
         state.enabled = on == true
         if not state.enabled then show("Off"); return end
-        local target = cards[picker.Value]
-        if not target then stop("Select an owned attack card."); return end
+        local label = picker.Value
+        if not label then stop("Select an owned attack card."); return end
+        generation += 1
         local limit = tonumber(cap.Value)
         if not limit or limit < 0 or limit % 1 ~= 0 then stop("Enter a whole roll limit."); return end
-        session = {card = target, goals = {}, locks = {}, rolls = 0, limit = limit, summary = ""}
+        session = {label = label, goals = {}, locks = {}, rolls = 0, limit = limit, summary = ""}
         for key, option in pairs(goals) do
             session.goals[key] = if option.Value == purple then "誤" else option.Value
         end
-        show("Checking " .. target.name)
+        show("Checking " .. label)
     end)
     local function valid(token)
         return ctx.alive() and state.enabled and revision == token
     end
     local function tick(token)
         local run = session
+        if not run.card then
+            refresh()
+            if not valid(token) then return end
+            run.card = cards[run.label]
+            check(run.card, "Card no longer owned. Refresh cards.")
+        end
         local card = run.card
         if ctx.busy() then show("Waiting for combat or Auto Dungeon"); return end
         local snap = packets.PotentialStateRequest:Fire(card.id)
@@ -2552,13 +2680,21 @@ return P
 -- END POTENTIAL
     end)()
     local ok, err = pcall(function()
-        local inventory = importModule(modules.InventoryUI)
-        local hotbar = importModule(modules.HotbarUI)
+        local inventory, hotbar
         local step = api.init({
             tab = potentialTab, state = potential, packets = packets, config = importModule(RS.Shared.PotentialConfig),
-            rows = inventory.GetAllOwnedStackRows,
+            rows = function()
+                inventory = inventory or importModule(modules.InventoryUI)
+                return inventory.GetAllOwnedStackRows()
+            end,
+            defer = function(callback) task.delay(0.25, callback) end,
+            yieldFrame = function() task.wait() end,
             find = importModule(RS.Shared.CardData).FindCardById,
-            layout = hotbar.GetLastTeamLayout, alive = function() return alive and not Fluent.Unloaded end,
+            layout = function()
+                hotbar = hotbar or importModule(modules.HotbarUI)
+                return hotbar.GetLastTeamLayout()
+            end,
+            alive = function() return alive and not Fluent.Unloaded end,
             busy = function() return pending ~= nil or dungeonAutomation.enabled or not notifications.CanStartFight() end,
             cancelWalk = cancelWalk,
         })
@@ -2574,10 +2710,12 @@ return P
     end)
     if not ok then potentialTab:AddParagraph({Title = "Potential unavailable", Content = tostring(err)}) end
 end
+if not alive or Fluent.Unloaded then return end
 local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Fluent)
     saveManager.Ignore["CCAutoPotential"] = true
+    saveManager.Ignore["CCPotentialSearch"] = true
     -- Upstream Load schedules every option with task.spawn, allowing sort/list rebuilds
     -- to race multi-select restores. Load in deterministic passes and start Auto Boss last.
     function saveManager:Load(name)
@@ -2605,7 +2743,12 @@ local configOK, configError = pcall(function()
                     if option.idx == "CCDungeonBossLevel" and (tonumber(option.value) or 0) > 4 then
                         option.value = "4"
                     end
-                    local loaded, err = pcall(parser.Load, option.idx, option)
+                    local loaded, err
+                    if option.idx == "CCPotentialCard" and potential.restore then
+                        loaded, err = pcall(potential.restore, option.value)
+                    else
+                        loaded, err = pcall(parser.Load, option.idx, option)
+                    end
                     if not loaded then return false, "Could not load " .. tostring(option.idx) .. ": " .. tostring(err) end
                 end
             end

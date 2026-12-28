@@ -50,15 +50,36 @@ function P.slot(layout, card)
     return 0, index
 end
 
+function P.matches(labels, query)
+    local result, count = {}, 0
+    local terms = {}
+    for term in query:lower():gmatch("%S+") do table.insert(terms, term) end
+    for _, label in ipairs(labels) do
+        local lower, ok = label:lower(), true
+        for _, term in ipairs(terms) do
+            if not lower:find(term, 1, true) then ok = false; break end
+        end
+        if ok then
+            count += 1
+            if #result < 12 then table.insert(result, label) end
+        end
+    end
+    return result, count
+end
+
 function P.init(ctx)
     local tab, state, cfg, packets = ctx.tab, ctx.state, ctx.config, ctx.packets
     local cards, labels, goals = {}, {}, {}
     local function refresh()
         local nextCards, names = {}, {}
         local excluded = {devCards = true, summons = true, TutorialStarters = true, CodeRewards = true}
-        for _, row in ipairs(ctx.rows()) do
+        local definitions = {}
+        for i, row in ipairs(ctx.rows()) do
+            if i % 100 == 0 and ctx.yieldFrame then ctx.yieldFrame() end
             if not tonumber(row.id) then continue end
-            local def, group = ctx.find(tonumber(row.id))
+            local id = tonumber(row.id)
+            if not definitions[id] then definitions[id] = {ctx.find(id)} end
+            local def, group = table.unpack(definitions[id])
             if def and def.type == "Attack" and not excluded[group] and not (def.isSummon or def.isCustom or def.isDev
                 or def.devOnly or def.isDeveloperOnly or def.isDeveloperCard or def.isSupport) then
                 local border = row.border or "Base"
@@ -70,18 +91,56 @@ function P.init(ctx)
         table.sort(names)
         cards, labels = nextCards, names
     end
-    refresh()
-    local picker = tab:AddDropdown("CCPotentialCard", {Title = "Attack card", Values = labels, AllowNull = true})
+    -- Build only a short result list. Fluent creates a widget for every value.
+    local search = tab:AddInput("CCPotentialSearch", {Title = "Search cards", Default = "",
+        Placeholder = "Card name or border", Finished = false})
+    local picker = tab:AddDropdown("CCPotentialCard", {Title = "Attack card", Values = {}, AllowNull = true})
+    local hint = tab:AddParagraph({Title = "Card search", Content = "Type a name or click Refresh cards."})
+    local generation, loaded = 0, false
+    state.restore = function(label)
+        if type(label) == "string" and label ~= "" then
+            generation += 1
+            picker:SetValues({label})
+            picker:SetValue(label)
+        end
+    end
+    local function filter(query, force)
+        if state.enabled then return end
+        generation += 1
+        local token = generation
+        ctx.defer(function()
+            local function current() return ctx.alive() and generation == token and not state.enabled end
+            if not current() then return end
+            if force or not loaded then
+                local ok = pcall(refresh)
+                if not current() then return end
+                if not ok then hint:SetDesc("Inventory unavailable. Refresh cards to retry."); return end
+                loaded = #labels > 0
+            end
+            local results, count = P.matches(labels, query)
+            local previous = picker.Value
+            if not table.find(results, previous) then picker.Value = nil end
+            picker:SetValues(results)
+            picker:SetValue(if table.find(results, previous) then previous else nil)
+            hint:SetDesc(if count == 0 then "No match. Try a different name or refresh cards."
+                elseif count > #results then "Showing 12 of " .. count .. ". Type more to narrow the list."
+                else tostring(count) .. " matching cards")
+        end)
+    end
+    search:OnChanged(function(value)
+        if type(value) == "string" and (value ~= "" or loaded or generation > 0) then filter(value, false) end
+    end)
     tab:AddButton({Title = "Refresh cards", Callback = function()
         if state.enabled then return end
-        refresh()
-        picker:SetValues(labels)
+        filter(search.Value or "", true)
     end})
     local grades = {"Off"}
     local purple = "Purple (above S+)"
     local function display(grade) return if grade == "誤" then purple else grade end
     for i = #cfg.VARIANTS, 1, -1 do table.insert(grades, display(cfg.VARIANTS[i])) end
     for _, key in ipairs(stats) do
+        if ctx.yieldFrame then ctx.yieldFrame() end
+        if not ctx.alive() then return end
         goals[key] = tab:AddDropdown("CCPotentialGoal" .. key, {Title = key .. " minimum", Values = grades, Default = 1})
     end
     local cap = tab:AddInput("CCPotentialLimit", {Title = "Roll limit per start (0 = unlimited)", Default = "0", Numeric = true, Finished = true})
@@ -106,21 +165,28 @@ function P.init(ctx)
         revision += 1
         state.enabled = on == true
         if not state.enabled then show("Off"); return end
-        local target = cards[picker.Value]
-        if not target then stop("Select an owned attack card."); return end
+        local label = picker.Value
+        if not label then stop("Select an owned attack card."); return end
+        generation += 1
         local limit = tonumber(cap.Value)
         if not limit or limit < 0 or limit % 1 ~= 0 then stop("Enter a whole roll limit."); return end
-        session = {card = target, goals = {}, locks = {}, rolls = 0, limit = limit, summary = ""}
+        session = {label = label, goals = {}, locks = {}, rolls = 0, limit = limit, summary = ""}
         for key, option in pairs(goals) do
             session.goals[key] = if option.Value == purple then "誤" else option.Value
         end
-        show("Checking " .. target.name)
+        show("Checking " .. label)
     end)
     local function valid(token)
         return ctx.alive() and state.enabled and revision == token
     end
     local function tick(token)
         local run = session
+        if not run.card then
+            refresh()
+            if not valid(token) then return end
+            run.card = cards[run.label]
+            check(run.card, "Card no longer owned. Refresh cards.")
+        end
         local card = run.card
         if ctx.busy() then show("Waiting for combat or Auto Dungeon"); return end
         local snap = packets.PotentialStateRequest:Fire(card.id)

@@ -38,6 +38,7 @@ assert(P.plan(s,{HP="S"},cfg)=="done")
 local ui, calls, state, tab, packets = {}, {}, {}, {}, {}
 function tab:AddDropdown(id,opts)
     local o = {Value=opts.Values[opts.Default]}
+    function o:SetValues(v) self.Values=v end
     function o:OnChanged(cb) self.cb=cb end
     function o:SetValue(v) self.Value=v; self.cb(v) end
     ui[id]=o
@@ -85,15 +86,29 @@ packet("PotentialRerollOne",function(id,k)
     return {ok=true,committed=true,snapshot=s}
 end)
 packet("InventoryRequest",function() end)
+local reads, queue = 0, {}
 local step=P.init({state=state,tab=tab,config=cfg,packets=packets,
+    defer=function(callback) table.insert(queue,callback) end,
     find=function() return {name="Test",type="Attack"} end,
-    rows=function() return {{id=10,name="Test",border="Gold"}} end,
+    rows=function() reads+=1;return {{id=10,name="Test",border="Gold"}} end,
     layout=function() return layout end,alive=function() return true end,
     busy=function() return busy end,cancelWalk=function() end})
 local function start() ui.CCAutoPotential:SetValue(true) end
 local function last(k) step();assert(calls[#calls]==k,ui.note) end
 s=snapshot();s.eliminations=2499;s.stats.DMG.grade="誤"
-ui.CCPotentialCard:SetValue("Test [Gold]")
+assert(reads==0)
+state.restore("Test [Gold]")
+assert(reads==0 and ui.CCPotentialCard.Value=="Test [Gold]")
+ui.CCPotentialSearch:SetValue("missing")
+ui.CCPotentialSearch:SetValue("goLD test")
+for _,callback in ipairs(queue) do callback() end
+assert(reads==1 and ui.CCPotentialCard.Values[1]=="Test [Gold]")
+local labels={}
+for i=1,3000 do table.insert(labels,"Card ["..i.."]") end
+local found,total=P.matches(labels,"card [")
+assert(#found==12 and total==3000)
+assert(#P.matches(labels,"[3000]")==1)
+assert(#P.matches(labels,"*missing*")==0)
 for k in pairs(goals) do ui["CCPotentialGoal"..k]:SetValue("Purple (above S+)") end
 step();assert(#calls==0)
 start();busy=true;step();assert(#calls==0)

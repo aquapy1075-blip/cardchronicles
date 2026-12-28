@@ -2,19 +2,21 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.13**.
+The window subtitle and Settings show version **1.14**.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
 ### Auto Potential
 
-On **Potential**, select an owned attack card and border. Choose a minimum grade for each target stat. For example, select **Purple (above S+)** for DMG, HP and DEF and leave LUCK and BD off. Set a roll limit if desired. Zero allows unlimited rolls. Enable **Auto Potential** to begin. Settings are saved, but spending always starts disabled.
+On **Potential**, type part of a name or border into **Search cards**, then select an owned attack card. The list shows up to 12 matches. Use **Refresh cards** after inventory changes. Choose a minimum grade for each target stat. For example, select **Purple (above S+)** for DMG, HP and DEF and leave LUCK and BD off. Set a roll limit if desired. Zero allows unlimited rolls. Enable **Auto Potential** to begin. Settings are saved, but spending always starts disabled.
 
 Below 2,500 eliminations the script equips the chosen card in attack slot 1 and repeats the first section of Tower of Beginnings. Slot 1 stays changed after stopping. The script checks eliminations before every roll and returns to farming when needed. Potential applies to the card ID across borders.
 
 With two or more targets remaining, it locks completed targets before Reroll All. **Every unlocked, untargeted stat can change**, including purple grades. With one target remaining it uses Reroll One without buying another lock. It never removes existing locks. A locked stat below target, a failed request, or missing items stops the automation. The status panel shows the reason. Auto Dungeon takes precedence and Auto Boss waits while Auto Potential is on.
 
 ### Other controls
+
+- **Infinite → End Infinite** opens a confirmation showing active Infinite slots and floors. Choose the slot to end or press **Cancel**. Manual end ignores weather and minimum floor. Auto end keeps its own settings.
 
 - **Boss / Border:** select world bosses and their borders.
 - **Event Bosses:** select Yandere Elf, Serial Killer Elf, and Police Chief Elf, with separate borders. Go to Santa's Factory; optional auto walk moves between nearby Elves.

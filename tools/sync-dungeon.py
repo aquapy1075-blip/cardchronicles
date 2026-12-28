@@ -5,7 +5,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 target = root / 'multi-boss-fluent.luau'
 text = target.read_text(encoding='utf-8')
-for name in ['DUNGEON POLICY', 'DUNGEON RUNTIME', 'POTENTIAL']:
+for name in ['DUNGEON POLICY', 'DUNGEON RUNTIME', 'POTENTIAL', 'INFINITE END']:
     start = f'-- BEGIN {name}\n'
     end = f'-- END {name}'
     source = (root / (name.lower().replace(' ', '-') + '.luau')).read_text(encoding='utf-8').rstrip() + '\n'
@@ -16,6 +16,6 @@ for name in ['DUNGEON POLICY', 'DUNGEON RUNTIME', 'POTENTIAL']:
     else:
         text = before + start + source + end + after
 if '--check' in sys.argv:
-    print('PASS: embedded dungeon and potential modules match sources')
+    print('PASS: embedded modules match sources')
 else:
     target.write_text(text, encoding='utf-8')
