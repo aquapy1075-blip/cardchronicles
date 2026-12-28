@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.26"
+local SCRIPT_VERSION = "1.27"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2561,6 +2561,74 @@ end
 return P
 -- END DUNGEON POLICY
     end)()
+    local visibility = (function()
+-- BEGIN DUNGEON VISIBILITY
+-- Keep the native dungeon open for state updates. Never close a battle or modal.
+return function(gui, lighting, offscreen)
+    local held = {}
+    local watching
+    local function release(key)
+        local item = held[key]
+        if not item then return end
+        held[key] = nil
+        item.signal:Disconnect()
+        local obj = item.obj
+        if obj.Parent and obj[item.prop] == item.hidden then obj[item.prop] = item.original end
+    end
+    local function mask(key, obj, prop, hidden)
+        if held[key] and held[key].obj == obj then return end
+        release(key)
+        if not obj then return end
+        local item = {obj=obj, prop=prop, hidden=hidden, original=obj[prop]}
+        held[key] = item
+        item.signal = obj:GetPropertyChangedSignal(prop):Connect(function()
+            if held[key] == item and obj.Parent and obj[prop] ~= hidden then
+                item.original = obj[prop]
+                obj[prop] = hidden
+            end
+        end)
+        obj[prop] = hidden
+    end
+    local function battle(screen)
+        if screen and screen.Name=="FightRendererScreen3" and screen:IsA("ScreenGui") then
+            mask("battle",screen,"Enabled",false)
+        end
+    end
+    return function(hide)
+        if not hide then
+            if watching then watching:Disconnect(); watching=nil end
+            for _,key in ipairs({"battle","panel","dim","blur","tip"}) do release(key) end
+            return
+        end
+        if not watching then
+            watching=gui.ChildAdded:Connect(function(screen)
+                if watching then battle(screen) end
+            end)
+        end
+        battle(gui:FindFirstChild("FightRendererScreen3"))
+        local ui=gui:FindFirstChild("UI")
+        local other=ui and ui:FindFirstChild("OtherUI")
+        local panel=other and other:FindFirstChild("DungeonUI")
+        -- IsOpen may read Visible, so move only the native frame out of view.
+        mask("panel",panel,"Position",offscreen)
+        local alone=panel and panel.Visible and ui.Enabled
+        if alone then
+            for _,frame in ipairs(other:GetChildren()) do
+                if frame~=panel and frame:IsA("GuiObject") and frame.Visible then alone=false; break end
+            end
+        end
+        if alone then
+            local dim=gui:FindFirstChild("InventoryDimGui")
+            mask("dim",dim and dim:FindFirstChild("InventoryDimOverlay"),"Visible",false)
+            mask("blur",lighting:FindFirstChild("ScreenBlur"),"Enabled",false)
+            mask("tip",gui:FindFirstChild("Phase1Tooltip"),"Enabled",false)
+        else
+            release("dim"); release("blur"); release("tip")
+        end
+    end
+end
+-- END DUNGEON VISIBILITY
+    end)()(player.PlayerGui, game:GetService("Lighting"), UDim2.fromScale(-4,-4))
     local initialize = (function()
 -- BEGIN DUNGEON RUNTIME
 -- Embedded into the standalone script. All server writes use a fixed dungeon-only allowlist.
@@ -3041,11 +3109,28 @@ return function(ctx)
         return option
     end
     local enable = tab:AddToggle("CCAutoDungeon", {Title = "Auto Dungeon", Default = false})
+    local hideOption = tab:AddToggle("CCDungeonHideUI", {Title="Hide Dungeon UI", Default=false,
+        Description="Hide the map, choices, popups and dungeon fights while Auto Dungeon runs."})
+    local function updateVisibility()
+        if not ctx.visibility then return end
+        local ok,err=pcall(ctx.visibility, state.enabled and state.settings.hideUI and not state.halted and live())
+        if not ok then
+            pcall(ctx.visibility,false)
+            state.settings.hideUI=false
+            warn("[CC Dungeon UI] "..tostring(err))
+        end
+    end
+    options.hideUI=hideOption
+    hideOption:OnChanged(function(v)
+        state.settings.hideUI=v==true
+        updateVisibility()
+    end)
     runSummary = tab:AddParagraph({Title="Run results • Last 20", Content="Loading run results"})
     options.enabled = enable
     enable:OnChanged(function(v)
         previous, manualId, manualBattle = nil, nil, nil
         state.enabled = v == true; state.halted = false
+        updateVisibility()
         state.ownsCombat = false; travelled = false
         revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
         state.note = if state.enabled then "Synchronizing dungeon" else "Off (current battle continues)"
@@ -3132,6 +3217,7 @@ return function(ctx)
     end
     table.insert(ctx.cleanup, function()
         state.enabled = false; state.ownsCombat = false; revision += 1
+        updateVisibility()
         if state.settings.record then saveHistory() end
     end)
     task.spawn(function()
@@ -3143,6 +3229,7 @@ return function(ctx)
                 else state.note = "Manual recording error: " .. tostring(err) end
                 warn("[CC Dungeon] " .. tostring(err))
             end
+            if state.settings.hideUI then updateVisibility() end
             render(false)
             local delay = if state.enabled then 1.2 elseif state.settings.manual then 0.25 else 3
             if state.enabled and not state.halted and nextAt>os.clock() then
@@ -3157,7 +3244,7 @@ end
 -- END DUNGEON RUNTIME
     end)()
     phase = "Dungeon"
-    dungeonAutomation = initialize({policy = policy, tab = dungeonTab, packets = packets, shared = RS.Shared,
+    dungeonAutomation = initialize({policy = policy, tab = dungeonTab, visibility = visibility, packets = packets, shared = RS.Shared,
         modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
         alive = function() return alive and not Kamio.Unloaded end,
         bossPending = function() return pending ~= nil end,

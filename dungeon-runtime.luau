@@ -476,11 +476,28 @@ return function(ctx)
         return option
     end
     local enable = tab:AddToggle("CCAutoDungeon", {Title = "Auto Dungeon", Default = false})
+    local hideOption = tab:AddToggle("CCDungeonHideUI", {Title="Hide Dungeon UI", Default=false,
+        Description="Hide the map, choices, popups and dungeon fights while Auto Dungeon runs."})
+    local function updateVisibility()
+        if not ctx.visibility then return end
+        local ok,err=pcall(ctx.visibility, state.enabled and state.settings.hideUI and not state.halted and live())
+        if not ok then
+            pcall(ctx.visibility,false)
+            state.settings.hideUI=false
+            warn("[CC Dungeon UI] "..tostring(err))
+        end
+    end
+    options.hideUI=hideOption
+    hideOption:OnChanged(function(v)
+        state.settings.hideUI=v==true
+        updateVisibility()
+    end)
     runSummary = tab:AddParagraph({Title="Run results • Last 20", Content="Loading run results"})
     options.enabled = enable
     enable:OnChanged(function(v)
         previous, manualId, manualBattle = nil, nil, nil
         state.enabled = v == true; state.halted = false
+        updateVisibility()
         state.ownsCombat = false; travelled = false
         revision += 1; nextAt = 0; lastFingerprint = nil; repeats = 0
         state.note = if state.enabled then "Synchronizing dungeon" else "Off (current battle continues)"
@@ -567,6 +584,7 @@ return function(ctx)
     end
     table.insert(ctx.cleanup, function()
         state.enabled = false; state.ownsCombat = false; revision += 1
+        updateVisibility()
         if state.settings.record then saveHistory() end
     end)
     task.spawn(function()
@@ -578,6 +596,7 @@ return function(ctx)
                 else state.note = "Manual recording error: " .. tostring(err) end
                 warn("[CC Dungeon] " .. tostring(err))
             end
+            if state.settings.hideUI then updateVisibility() end
             render(false)
             local delay = if state.enabled then 1.2 elseif state.settings.manual then 0.25 else 3
             if state.enabled and not state.halted and nextAt>os.clock() then

@@ -130,6 +130,7 @@ local function fixture(settings, saved, stored, busy, timed)
     setfenv(initialize,env)
     local cleanup={}
     local runtime=initialize({version='test',policy=policy,tab=tab,packets=packets,
+        visibility=function(hidden) ui.hidden=hidden end,
         shared={DungeonConfig=cfg,CardData={CardsById=defs}},player={UserId=123},
         modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true end}},
         cleanup=cleanup,alive=function()return running end,bossPending=function()return busy end,
@@ -156,6 +157,17 @@ end
     end
     check(fast.results()==1 and not fast.runtime.status().halted,"Timed scheduler completes a run")
     fast.stop()
+local visibility=fixture({enabled=false,hideUI=true})
+check(not visibility.ui.hidden,"Manual dungeon stays visible")
+visibility.runtime.configure({enabled=true})
+check(visibility.ui.hidden,"Hide on auto start")
+visibility.runtime.configure({hideUI=false})
+check(not visibility.ui.hidden and visibility.runtime.status().enabled,"Show without stopping")
+visibility.runtime.configure({hideUI=true,enabled=false})
+check(not visibility.ui.hidden,"Restore on stop")
+visibility.runtime.configure({enabled=true})
+visibility.stop()
+check(not visibility.ui.hidden,"Restore on unload")
 local parallel=fixture({enabled=true,protect=false,travel=false},nil,nil,true)
 parallel.step(12)
 check(parallel.runtime.status().actions>1 and not parallel.runtime.status().ownsCombat,'Dungeon progresses during Auto Boss')
