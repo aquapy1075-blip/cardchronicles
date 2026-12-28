@@ -1,10 +1,9 @@
-name: Publish Card Atlas
+name: Forward old Card Atlas links
 
 on:
   push:
     branches: [master]
     paths:
-      - catalog/index.html
       - .github/workflows/catalog-pages.yml
   workflow_dispatch:
 
@@ -24,13 +23,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Stage standalone catalog
+      - name: Forward existing shared links to Cloudflare Pages
         run: |
           mkdir public
-          cp catalog/index.html public/index.html
+          cat > public/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Card Atlas has moved</title>
+          <script>location.replace('https://card-chronicles-atlas.pages.dev/' + location.search + location.hash)</script>
+          <meta http-equiv="refresh" content="0;url=https://card-chronicles-atlas.pages.dev/">
+          <a href="https://card-chronicles-atlas.pages.dev/">Open Card Atlas</a>
+          </html>
+          HTML
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
