@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.21** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.22** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 

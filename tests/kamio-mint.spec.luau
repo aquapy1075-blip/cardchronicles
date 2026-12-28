@@ -49,7 +49,11 @@ local menu=find(root,"☰")
 assert(menu.Visible and not w.pages[1].link.Parent.Parent.Visible)
 menu.Activated.fire()
 assert(w.pages[1].link.Parent.Parent.Visible)
+w.startupMessage="Loading is slow at Weather."
+w:SelectTab(9)
+assert(w.pages[9].empty.Visible and w.pages[9].empty.Text==w.startupMessage)
 for i,page in ipairs(w.pages) do page:AddParagraph({Title="Row "..i}) end
+assert(not w.pages[9].empty.Visible and w.pages[9].rows[1].frame.Visible)
 for i,page in ipairs(w.pages) do
     menu.Activated.fire()
     page.link.Activated.fire()

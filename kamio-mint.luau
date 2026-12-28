@@ -219,7 +219,7 @@ return function(player, version)
                 match=match or row.frame.Visible
             end
             page.empty.Visible=page.rows==activeRows and not match
-            page.empty.Text=if query~="" then "No matching controls" else "Waiting for controls to load..."
+            page.empty.Text=if query~="" then "No matching controls" else window.startupMessage or "Loading controls..."
         end
     end
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
@@ -246,6 +246,8 @@ return function(player, version)
         if index==1 then activeRows=page.rows end
         page.empty=label(page.frame,"No matching controls",xy(0,0),dim(1,-6,0,42),14,"muted")
         page.empty.Visible=false
+        page.empty.TextWrapped=true
+        page.empty.AutomaticSize=Enum.AutomaticSize.Y
         page.link=button(nav,"   "..info.Title,xy(0,0),dim(1,-5,0,36),function() self:SelectTab(index) end,"side")
         page.link.TextXAlignment=Enum.TextXAlignment.Left
         return page

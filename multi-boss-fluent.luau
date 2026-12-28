@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.21"
+local SCRIPT_VERSION = "1.22"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -250,7 +250,7 @@ return function(player, version)
                 match=match or row.frame.Visible
             end
             page.empty.Visible=page.rows==activeRows and not match
-            page.empty.Text=if query~="" then "No matching controls" else "Waiting for controls to load..."
+            page.empty.Text=if query~="" then "No matching controls" else window.startupMessage or "Loading controls..."
         end
     end
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
@@ -277,6 +277,8 @@ return function(player, version)
         if index==1 then activeRows=page.rows end
         page.empty=label(page.frame,"No matching controls",xy(0,0),dim(1,-6,0,42),14,"muted")
         page.empty.Visible=false
+        page.empty.TextWrapped=true
+        page.empty.AutomaticSize=Enum.AutomaticSize.Y
         page.link=button(nav,"   "..info.Title,xy(0,0),dim(1,-5,0,36),function() self:SelectTab(index) end,"side")
         page.link.TextXAlignment=Enum.TextXAlignment.Left
         return page
@@ -498,6 +500,19 @@ local dungeonTab = window:AddTab({Title = "Dungeon", Icon = "castle"})
 local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 window:SelectTab(1)
+local phase, complete = "Controls", false
+local function startupReport(text)
+    if Kamio.Unloaded then return end
+    window.startupMessage=text
+    for _,page in ipairs(window.pages) do
+        if #page.rows==0 then page.empty.Text=text end
+    end
+    warn("[CC startup] "..text)
+end
+task.delay(10,function()
+    if not complete then startupReport("Loading is slow at "..phase..".") end
+end)
+local initialized, startupError = pcall(function()
 local rows = {
     {folder = "Meliodas", name = "Demon Prince"},
     {folder = "Whitebeard", name = "Strongest Man"},
@@ -818,9 +833,10 @@ end)
 -- Preserve explicit Hide/Show choices per slot across new starts and Infinite floors.
 -- Do not infer intent from a missing fullscreen view at FightStart: a fresh manual
 -- combat also has no visible slot yet and must remain free to open with Auto hide OFF.
-do
+task.defer(function()
 local installed, reason = pcall(function()
 local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
+if not alive or Kamio.Unloaded then return end
 local originalFightDispatch = fightRenderer.dispatch
 local originalFightHide = fightRenderer.Hide
 local originalFightShow = fightRenderer.Show
@@ -862,10 +878,10 @@ end)
 if not ok then pcall(restore) error(err) end
 table.insert(cleanupTasks, restore)
 end)
-if not installed then
+if not installed and alive and not Kamio.Unloaded then
     main:AddParagraph({Title="Battle visibility unavailable",Content=tostring(reason)})
 end
-end
+end)
 local function hideVisibleBattles()
     setthreadidentity(8)
     if not autoHideBattle then return end
@@ -895,6 +911,7 @@ main:AddParagraph({
     Content = "Six world bosses and three Christmas material Elves. Optional Krampus summoning in Event Bosses. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
 })
 
+phase = "Sealed Boss"
 sealedTab:AddParagraph({
     Title = "Priority Sealed Trial",
     Content = "Sealed Boss takes priority over world and hidden bosses when ready. Uses the same Auto Boss master toggle.\nSmart: always start with Challenge, including newly unlocked borders. After two Challenge losses, farm that border normally.\nAfter two normal losses at a border, farm the previous border. Reset history to retry after improving your team."
@@ -957,6 +974,7 @@ master:OnChanged(function(value)
         setMessage("Stopped. Any battle already started will continue.")
     end
 end)
+phase = "Boss selection"
 for index, row in ipairs(rows) do
     if index % 3 == 0 then task.wait() end
     if not alive or Kamio.Unloaded then return end
@@ -1212,6 +1230,7 @@ local function renderGiftESP()
 end
 
 -- Weather rarity tiers come from the game's weather store. Buffs come only from observed server data.
+phase = "Weather"
 do
     local client = importModule(modules.WeatherClient_client)
     local http = game:GetService("HttpService")
@@ -3020,6 +3039,7 @@ return function(ctx)
 end
 -- END DUNGEON RUNTIME
     end)()
+    phase = "Dungeon"
     dungeonAutomation = initialize({policy = policy, tab = dungeonTab, packets = packets, shared = RS.Shared,
         modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
         alive = function() return alive and not Kamio.Unloaded end,
@@ -3027,6 +3047,7 @@ end
         canStartFight = notifications.CanStartFight, cancelWalk = cancelWalk})
 end
 if not alive or Kamio.Unloaded then return end
+phase = "Account settings"
 local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Kamio)
@@ -4245,4 +4266,11 @@ task.spawn(function()
     end
 end)
 Kamio:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Tap CC to toggle the menu. Drag to move it. Keyboard: Right Ctrl.", Duration = 6})
+end)
+complete=true
+if not initialized and not Kamio.Unloaded then
+    local message="Setup failed at "..phase..": "..tostring(startupError):sub(1,220)
+    startupReport(message)
+    window:Dialog({Title="Setup error",Content=message,Buttons={{Title="Close"}}})
+end
 
