@@ -117,7 +117,7 @@ rest.run.pendingReward=true
 check(restPick().target==1,'Upgrade living carry before high rated rear helper')
 map={reachable={'a','b'},nodes={a={t='normal',edges={'z'}},b={t='mystery',edges={'z'}},z={t='boss'}}}
 check(P.path(map)=='b',"Prefer question node over a normal battle")
-check(P.shop({coins=100,shop={buys={}},deck={card(1,'Base',0.1)},stage=3},cfg)=='support',"Merchant support first")
+check(P.shop({coins=100,shop={buys={}},deck={card(1,'Base',0.95)},stage=3},cfg)=='support',"Merchant support first for minor injuries")
 check(P.shop({coins=100,shop={buys={support=2}},deck={card(1,'Base',0.1)},stage=3},cfg)=='respite',"Merchant heals injured team")
 check(P.shop({coins=100,shop={buys={support=2}},deck={card(1)},stage=2},cfg)==nil,"No buffs before last stage")
 check(P.shop({coins=100,shop={buys={support=2}},deck={card(1)},stage=3},cfg)=='buff',"Last-stage leftover coins buy buffs")
@@ -163,6 +163,39 @@ check(restPick().target==2,"Blood Reaper beats upgraded Reborn King when Noir is
 rest.run.deck[3]=card(13,"Chronicle")
 check(restPick().target==2,"Maxed Noir no longer consumes upgrades")
 check(P.pick({offers={16,18,17}},{deck={card(6)}},defs,{},false).option==1,"Choose Fire Fist for burst over Sand Ninja and Hero of Humanity")
+local weak=base()
+local fallen=card(9,"Chronicle",0)
+fallen.dead=true
+weak.run={stage=2,lives=4,pendingReward=true,reviveLeft=1,respiteLeft=2,
+    deck={card(17),fallen,card(7,"Magmatic",0.75),card(13),card(6),card(6)}}
+local function reward() return P.plan(weak,opts,defs,cfg,{}).args[1] end
+check(reward().option=='revive' and reward().target==2,'Recover fallen Chronicle carry instead of upgrading reserve')
+weak.run.reviveLeft=0
+check(reward().option=='upgrade' and reward().target==4,'Exhausted revive falls back to Noir')
+fallen.dead=false;fallen.hp=0.68
+check(reward().option=='respite' and reward().target==2,'Heal injured lead after elite')
+weak.run.respiteLeft=0
+check(reward().option=='upgrade' and reward().target==4,'No unavailable heals')
+local route={stage=2,coins=100,deck=weak.run.deck,reachable={'e','n'},nodes={
+    e={t='elite',edges={'b'}},n={t='normal',edges={'b'}},b={t='boss'}}}
+check(P.path(route,defs)=='n','Avoid an extra elite while main carry is injured')
+fallen.hp=1
+check(P.path(route,defs)=='e','Healthy stage two still farms elite supports')
+local losses={nodeLosses={['2:e']=1}}
+check(P.path(route,defs,losses)=='n','Change branches after a confirmed loss')
+route.reachable={'e'}
+check(P.path(route,defs,losses)=='e','Do not stall on a forced encounter')
+route.reachable={'e','n'}
+route.nodes.n.t='shop'
+check(P.path(route,defs)=='n','Take funded merchant before boss over extra elite')
+fallen.dead=true;fallen.hp=0
+route.shop={buys={}}
+check(P.shop(route,cfg)=='respite','Merchant revives before shopping for more supports')
+local depleted={stage=2,deck={card(17),card(6,'Base',0.39),fallen}}
+check(P.bossLevel(depleted,opts,defs,{})==1,'Two survivors start at minimum difficulty')
+fallen.dead=false;fallen.hp=1
+check(P.bossLevel(weak.run,opts,defs,{})==5,'Healthy stage two retains configured maximum')
+check(P.bossLevel(weak.run,opts,defs,{bossCaps={[2]=3}})==3,'Retry cap survives recovery')
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")

@@ -17,7 +17,7 @@ return function(ctx)
     local history = emptyHistory()
     local folder = "CardChronicles/MultiBoss/" .. tostring(ctx.player.UserId)
     local path = folder .. "/dungeon-history.json"
-    local memory = {bossCaps = {}}
+    local memory = {bossCaps = {}, nodeLosses = {}}
     local revision, nextAt, lastPull, lastOpen = 0, 0, -100, -100
     local lastFingerprint, repeats, uncertain = nil, 0, nil
     local travelled, lastRender, lastRendered = false, -100, nil
@@ -118,7 +118,14 @@ return function(ctx)
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
             or (r.concluded == true and r.endReason == "cleared") then won = true end
         if won ~= nil then
-            if b.encounter == "boss" and not won then memory.bossCaps[b.stage] = math.max(1, b.level - 1) end
+            if not won then
+                if b.encounter == "boss" then
+                    memory.bossCaps[b.stage] = math.max(1, b.level - 1)
+                else
+                    local key = tostring(b.stage) .. ":" .. tostring(b.node)
+                    memory.nodeLosses[key] = (memory.nodeLosses[key] or 0) + 1
+                end
+            end
             b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
             if b.record and P.recordBattleResult(history, b, won) then
                 state.lastResult = if won then "Won" else "Lost"
@@ -155,7 +162,8 @@ return function(ctx)
     end
     local function logDecision(s, action, source, runId)
         local r = s.run or {}
-        local entry = {source = source, runId = runId, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
+        local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
+            reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
             action = action.key, args = action.args, reason = action.note, stage = r.stage,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
@@ -267,9 +275,9 @@ return function(ctx)
             state.note = "Waiting for authoritative battle result"
             return
         end
-        local nextNode = s.run and P.path(s.run)
+        local nextNode = s.run and P.path(s.run, defs, memory)
         local node = nextNode and (s.run.nodes or {})[nextNode]
-        local level = math.min(state.settings.bossLevel, memory.bossCaps[s.run and s.run.stage or 1] or 5)
+        local level = node and node.t == "boss" and P.bossLevel(s.run, state.settings, defs, memory)
         local opts = optionsFor(s, node and node.t, level)
         local action, note = P.plan(s, opts, defs, config, memory)
         if not action then
@@ -320,6 +328,7 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.nodeLosses = {}
             memory.rerolled = false
         elseif action.key == "DungeonSlotReroll" then
             memory.rerolled = true
@@ -384,7 +393,7 @@ return function(ctx)
     local dungeonOption = tab:AddDropdown("CCDungeonMap", {Title = "Dungeon", Values = {"Magical Leyline", "Dragon's Den"}, Default = 1})
     dungeonOption:OnChanged(function(v) onSetting("dungeon", dungeonNames[v] or "MagicalLeyline") end)
     options.dungeon = dungeonOption
-    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
+    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
     levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 5)) end)
     options.bossLevel = levelOption
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
@@ -414,7 +423,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Seek elites in stages 1-2, then avoid elites and prioritize campfires."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Weakened teams lower boss difficulty from stage 2."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,

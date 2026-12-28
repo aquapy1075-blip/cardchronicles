@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.9"
+local SCRIPT_VERSION = "1.10"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1473,8 +1473,41 @@ function P.pick(offer, run, defs, opts, support)
         .. tostring(P.definition(bestCard, defs).name or bestCard.id)
         .. " | ability / border / team role"
 end
-function P.path(run)
-    local early = (tonumber(run.stage) or 1) <= 2
+-- Judge the five strongest attackers, including fallen ones, so healthy reserves
+-- cannot hide a missing carry. Keep the original stage-one opening strategy.
+local function readiness(run, defs)
+    local ranked, alive = {}, 0
+    for i, c in ipairs(run.deck or {}) do
+        local hp = if c.dead then 0 else math.clamp(tonumber(c.hp) or 1, 0, 1)
+        if hp > 0 then alive += 1 end
+        local power = P.score(c, defs, {})
+        if P.rear(c, defs) then power *= 0.7 end
+        table.insert(ranked, {index = i, hp = hp, power = power})
+    end
+    table.sort(ranked, function(a,b)
+        return a.power > b.power or (a.power == b.power and a.index < b.index)
+    end)
+    local total = 0
+    for i = 1, math.min(5, #ranked) do total += ranked[i].hp end
+    return ranked, alive, total / 5
+end
+function P.bossLevel(run, opts, defs, memory)
+    local stage = tonumber(run.stage) or 1
+    local cap = math.min(math.clamp(tonumber(opts.bossLevel) or 5, 1, 5), (memory.bossCaps or {})[stage] or 5)
+    if stage < 2 then return cap end
+    local top, alive, health = readiness(run, defs)
+    if alive < 5 or health < 0.65 or top[1].hp == 0 or run.lives == 1 then return 1 end
+    if health < 0.85 or top[1].hp < 0.65 or run.lives == 2 then return math.min(cap, 2) end
+    return cap
+end
+function P.path(run, defs, memory)
+    local stage = tonumber(run.stage) or 1
+    local early = stage <= 2
+    local seekShop = stage == 2 and (run.coins or 0) >= 20
+    if stage == 2 and run.deck then
+        local top, alive, health = readiness(run, defs or {})
+        early = alive >= 5 and health >= 0.85 and top[1].hp >= 0.8 and (run.lives or 3) >= 2
+    end
     local nodes, memo, visiting = run.nodes or {}, {}, {}
     local function better(a,b)
         if not a then return false end
@@ -1497,7 +1530,9 @@ function P.path(run)
                 local elite = if n.t == "elite" then (if early then 1 else -1) else 0
                 local fire = if n.t == "rest" and not n.used then 1 else 0
                 local shop = if n.t == "shop" and nodes[nextId].t == "boss" then 1 else 0
-                local score = {tail[1] + elite, tail[2] + fire, tail[3] + shop,
+                -- A funded merchant before the boss is worth more than another elite.
+                local score = {tail[1] + elite + (if seekShop and early then 2 * shop else 0),
+                    tail[2] + (if seekShop then 2 * shop + fire else fire), tail[3] + shop,
                     tail[4] + (if n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
                 if better(score, best) then best = score end
             end
@@ -1506,10 +1541,14 @@ function P.path(run)
         memo[id] = best
         return best
     end
-    local bestId, bestScore
+    local bestId, bestScore, fewestLosses
+    local losses = memory and memory.nodeLosses or {}
     for _, id in ipairs(run.reachable or {}) do
         local score = evaluate(id, 0)
-        if better(score, bestScore) then bestId, bestScore = id, score end
+        local lost = losses[tostring(stage) .. ":" .. tostring(id)] or 0
+        if score and (not fewestLosses or lost < fewestLosses or (lost == fewestLosses and better(score, bestScore))) then
+            bestId, bestScore, fewestLosses = id, score, lost
+        end
     end
     return bestId or (run.reachable or {})[1]
 end
@@ -1519,6 +1558,11 @@ function P.shop(run, config)
         local item = (config.SHOP_ITEMS or {})[key]
         local cost = if type(item) == "table" then tonumber(item.cost or item.price) else tonumber(item)
         return cost and cost > 0 and coins >= cost and (not cap or (tonumber(buys[key]) or 0) < cap)
+    end
+    if (run.stage or 1) >= 2 and can("respite") then
+        for _, c in ipairs(run.deck or {}) do
+            if c.dead or (c.hp or 1) < 0.7 then return "respite" end
+        end
     end
     if can("support", 2) then return "support" end
     local hurt = false
@@ -1552,6 +1596,27 @@ function P.plan(state, opts, defs, config, memory)
         return action("DungeonAbandon", {}, "End on entering stage " .. endAt .. "; keep earned rewards")
     end
     if run.pendingReward then
+        if (run.stage or 1) >= 2 then
+            local ranked, alive = readiness(run, defs)
+            local revives = tonumber(run.reviveLeft) or config.REVIVE_REWARD_PER_STAGE or 0
+            if revives > 0 then
+                for rank, entry in ipairs(ranked) do
+                    if run.deck[entry.index].dead and (rank <= 3 or alive < 5) then
+                        local name = P.definition(run.deck[entry.index], defs).name
+                        return action("DungeonRewardPick", {{option = "revive", target = entry.index}}, "Revive " .. tostring(name))
+                    end
+                end
+            end
+            if (tonumber(run.respiteLeft) or 0) > 0 then
+                for i = 1, math.min(3, #ranked) do
+                    local entry = ranked[i]
+                    if entry.hp > 0 and entry.hp < (if i == 1 then 0.75 else 0.45) then
+                        local name = P.definition(run.deck[entry.index], defs).name
+                        return action("DungeonRewardPick", {{option = "respite", target = entry.index}}, "Heal " .. tostring(name))
+                    end
+                end
+            end
+        end
         local target, highest
         for i, c in ipairs(run.deck or {}) do
             if not c.dead and (c.hp or 1) > 0 and P.border(c) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
@@ -1608,7 +1673,7 @@ function P.plan(state, opts, defs, config, memory)
         local item = P.shop(shopRun, config)
         if item then return action("DungeonShopBuy", {item, 0}, "Merchant: " .. item) end
     end
-    local nodeId = P.path(run)
+    local nodeId = P.path(run, defs, memory)
     if not nodeId then return nil, "Waiting for reachable nodes / server update" end
     local node = (run.nodes or {})[nodeId]
     if not node then return nil, "Unreadable dungeon node" end
@@ -1617,11 +1682,9 @@ function P.plan(state, opts, defs, config, memory)
         if team.atk[1] == 0 then return nil, "No living attack cards; manual recovery required" end
         if not P.sameTeam(team, run.team) then return action("DungeonSetTeam", {team}, "Rebuild team: carry + rear helpers + attached supports") end
     end
-    local difficulty = math.clamp(tonumber(opts.bossLevel) or 5, 1, 5)
-    if memory.bossCaps and memory.bossCaps[run.stage or 1] then difficulty = math.min(difficulty, memory.bossCaps[run.stage or 1]) end
     local payload = {nodeId = nodeId}
-    if node.t == "boss" then payload.difficulty = difficulty end
-    return action("DungeonNodeSelect", {payload}, "Choose " .. node.t .. (if node.t == "boss" then " level " .. difficulty else ""))
+    if node.t == "boss" then payload.difficulty = P.bossLevel(run, opts, defs, memory) end
+    return action("DungeonNodeSelect", {payload}, "Choose " .. node.t .. (if node.t == "boss" then " level " .. payload.difficulty else ""))
 end
 return P
 -- END DUNGEON POLICY
@@ -1647,7 +1710,7 @@ return function(ctx)
     local history = emptyHistory()
     local folder = "CardChronicles/MultiBoss/" .. tostring(ctx.player.UserId)
     local path = folder .. "/dungeon-history.json"
-    local memory = {bossCaps = {}}
+    local memory = {bossCaps = {}, nodeLosses = {}}
     local revision, nextAt, lastPull, lastOpen = 0, 0, -100, -100
     local lastFingerprint, repeats, uncertain = nil, 0, nil
     local travelled, lastRender, lastRendered = false, -100, nil
@@ -1748,7 +1811,14 @@ return function(ctx)
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
             or (r.concluded == true and r.endReason == "cleared") then won = true end
         if won ~= nil then
-            if b.encounter == "boss" and not won then memory.bossCaps[b.stage] = math.max(1, b.level - 1) end
+            if not won then
+                if b.encounter == "boss" then
+                    memory.bossCaps[b.stage] = math.max(1, b.level - 1)
+                else
+                    local key = tostring(b.stage) .. ":" .. tostring(b.node)
+                    memory.nodeLosses[key] = (memory.nodeLosses[key] or 0) + 1
+                end
+            end
             b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
             if b.record and P.recordBattleResult(history, b, won) then
                 state.lastResult = if won then "Won" else "Lost"
@@ -1785,7 +1855,8 @@ return function(ctx)
     end
     local function logDecision(s, action, source, runId)
         local r = s.run or {}
-        local entry = {source = source, runId = runId, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
+        local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
+            reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
             action = action.key, args = action.args, reason = action.note, stage = r.stage,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
@@ -1897,9 +1968,9 @@ return function(ctx)
             state.note = "Waiting for authoritative battle result"
             return
         end
-        local nextNode = s.run and P.path(s.run)
+        local nextNode = s.run and P.path(s.run, defs, memory)
         local node = nextNode and (s.run.nodes or {})[nextNode]
-        local level = math.min(state.settings.bossLevel, memory.bossCaps[s.run and s.run.stage or 1] or 5)
+        local level = node and node.t == "boss" and P.bossLevel(s.run, state.settings, defs, memory)
         local opts = optionsFor(s, node and node.t, level)
         local action, note = P.plan(s, opts, defs, config, memory)
         if not action then
@@ -1950,6 +2021,7 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.nodeLosses = {}
             memory.rerolled = false
         elseif action.key == "DungeonSlotReroll" then
             memory.rerolled = true
@@ -2014,7 +2086,7 @@ return function(ctx)
     local dungeonOption = tab:AddDropdown("CCDungeonMap", {Title = "Dungeon", Values = {"Magical Leyline", "Dragon's Den"}, Default = 1})
     dungeonOption:OnChanged(function(v) onSetting("dungeon", dungeonNames[v] or "MagicalLeyline") end)
     options.dungeon = dungeonOption
-    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
+    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
     levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 5)) end)
     options.bossLevel = levelOption
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
@@ -2044,7 +2116,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Seek elites in stages 1-2, then avoid elites and prioritize campfires."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Weakened teams lower boss difficulty from stage 2."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
