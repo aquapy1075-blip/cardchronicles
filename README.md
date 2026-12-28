@@ -2,17 +2,15 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.16**.
+The window subtitle and Settings show version **1.17**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
-### Auto Potential
+### Config transfer
 
-On **Potential**, type part of a name or border into **Search cards**, then select an owned attack card. The list shows up to 12 matches. Use **Refresh cards** after inventory changes. Choose a minimum grade for each target stat. For example, select **Purple (above S+)** for DMG, HP and DEF and leave LUCK and BD off. Set a roll limit if desired. Zero allows unlimited rolls. Enable **Auto Potential** to begin. Settings are saved, but spending always starts disabled.
+Under **Settings**, choose **Export config** to copy the current settings as JSON and save a shared file at `CardChronicles/MultiBoss/transfer.json` in the executor workspace. Each export replaces that file. On another account on this machine, use **Import from file**. On another machine, paste the copied JSON into **Config JSON** and choose **Import from text**. Review the automation settings before confirming. Import saves the previous account settings as `__before_import` and updates the account autosave.
 
-Below 2,500 eliminations the script equips the chosen card in attack slot 1 and repeats the first section of Tower of Beginnings. Slot 1 stays changed after stopping. The script checks eliminations before every roll and returns to farming when needed. Potential applies to the card ID across borders.
-
-With two or more targets remaining, it locks completed targets before Reroll All. **Every unlocked, untargeted stat can change**, including purple grades. With one target remaining it uses Reroll One without buying another lock. It never removes existing locks. A locked stat below target, a failed request, or missing items stops the automation. The status panel shows the reason. Auto Dungeon takes precedence and Auto Boss waits while Auto Potential is on.
+The export omits the webhook URL and enable switch, personal history, and queues. Auto Potential is temporarily disabled. The source and tests remain available separately. Existing Potential preferences from the autosave are backed up to `potential-paused.json` in the account folder.
 
 ### Other controls
 
