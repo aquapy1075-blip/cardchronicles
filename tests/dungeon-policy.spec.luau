@@ -151,6 +151,18 @@ local a=P.plan(s,opts,defs,cfg,{bossCaps={[1]=4}})
 check(a.key=='DungeonSetTeam',"Rebuild team before boss")
 s.run.team=a.args[1]
 check(P.plan(s,opts,defs,cfg,{bossCaps={[1]=4}}).args[1].difficulty==4,"Retry boss at lower learned cap")
+defs[15]={name="Reborn King",type="Attack"}
+defs[16]={name="Fire Fist",type="Attack"}
+defs[17]={name="Sand Ninja",type="Attack"}
+defs[18]={name="Hero of Humanity",type="Attack",abilityDesc="Deal 1.65x damage when facing villain cards."}
+rest.run.deck={card(15,"Abyssal"),card(9),card(13,"Base",0.61)}
+check(restPick().target==3,"Injured Noir gets first upgrade ahead of Blood Reaper and Abyssal Reborn King")
+check(P.team(rest.run,defs,{},true).atk[1]==1,"Battle ranking still accounts for border and HP")
+rest.run.deck[3].dead=true
+check(restPick().target==2,"Blood Reaper beats upgraded Reborn King when Noir is dead")
+rest.run.deck[3]=card(13,"Chronicle")
+check(restPick().target==2,"Maxed Noir no longer consumes upgrades")
+check(P.pick({offers={16,18,17}},{deck={card(6)}},defs,{},false).option==1,"Choose Fire Fist for burst over Sand Ninja and Hero of Humanity")
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")

@@ -9,6 +9,7 @@ local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
     ["Planet Devourer"] = 252, ["The Dealer"] = 250, ["Strongest Man"] = 245,
     ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 290,
     ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 270,
+    ["Fire Fist"] = 280, -- Entei: entry burst, burn and conditional follow-up.
     ["Cyber Punk"] = 225, ["Pantera"] = 212, ["Smartest Scientist"] = 205,
     ["Sand Ninja"] = 162, ["Psychic Girl"] = 155, ["Steel Spider"] = 90 }
 local rearRatings = { ["Storm Dragon"] = 265, ["Child of War"] = 268, ["Team Seven"] = 338, ["Masterias Sol"] = 335, ["Final Boss"] = 290,
@@ -55,7 +56,7 @@ end
 function P.border(card)
     return math.clamp(math.max(tonumber(card.up) or 0, borders[card.border or "Base"] or 0), 0, 5)
 end
-function P.score(card, defs, opts, deck, includeHP)
+local function abilityScore(card, defs)
     local d = P.definition(card, defs)
     local support = card.kind == "sup" or d.type == "Support"
     local helper = not support and P.rear(card, defs)
@@ -80,7 +81,11 @@ function P.score(card, defs, opts, deck, includeHP)
     if has("sacrifice") and not sustain then score -= 20 end
     if helper then score += 65 end
     score = (if support then supportRatings[d.name] else if helper then rearRatings[d.name] else carryRatings[d.name]) or score
-    score *= 1 + P.border(card) * 0.15
+    return score
+end
+function P.score(card, defs, opts, deck, includeHP)
+    local helper = P.rear(card, defs)
+    local score = abilityScore(card, defs) * (1 + P.border(card) * 0.15)
     if includeHP then
         if card.dead == true or (tonumber(card.hp) or 1) <= 0 then return -1 end
         score *= 0.6 + 0.4 * math.clamp(tonumber(card.hp) or 1, 0, 1)
@@ -349,12 +354,15 @@ function P.plan(state, opts, defs, config, memory)
         local target, highest
         for i, c in ipairs(run.deck or {}) do
             if not c.dead and (c.hp or 1) > 0 and P.border(c) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
-                local score = P.score(c, defs, opts)
+                -- Border determines eligibility only. Earlier upgrades must not inflate future priority.
+                if P.definition(c, defs).name == "Noir" then target = i; break end
+                local score = abilityScore(c, defs)
                 if P.rear(c, defs) then score *= 0.35 end
                 if not highest or score > highest then target, highest = i, score end
             end
         end
-        return action("DungeonRewardPick", {{option = "upgrade", target = target}}, "Upgrade highest-rated card")
+        local name = target and P.definition(run.deck[target], defs).name
+        return action("DungeonRewardPick", {{option = "upgrade", target = target}}, "Upgrade " .. (name or "available card"))
     end
     if type(run.pendingHand) == "table" then
         local payload, note = P.pick(run.pendingHand, run, defs, opts, run.pendingHand.kind == "sup")
