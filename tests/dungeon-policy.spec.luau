@@ -119,7 +119,7 @@ map={reachable={'a','b'},nodes={a={t='normal',edges={'z'}},b={t='mystery',edges=
 check(P.path(map)=='b',"Prefer question node over a normal battle")
 check(P.shop({coins=100,shop={buys={}},deck={card(1,'Base',0.95)},stage=3},cfg)=='support',"Merchant support first for minor injuries")
 check(P.shop({coins=100,shop={buys={support=2}},deck={card(1,'Base',0.1)},stage=3},cfg)=='respite',"Merchant heals injured team")
-check(P.shop({coins=100,shop={buys={support=2}},deck={card(1)},stage=2},cfg)==nil,"No buffs before last stage")
+check(P.shop({coins=100,shop={buys={support=2}},deck={card(1)},stage=2},cfg)=='buff',"Spend surplus on stacking buffs in stage two")
 check(P.shop({coins=100,shop={buys={support=2}},deck={card(1)},stage=3},cfg)=='buff',"Last-stage leftover coins buy buffs")
 s=base(); s.run={stage=2,deck={card(1)},supDeck={},nodes={},reachable={},bossResults={{}}}
 local early=copy(opts); early.endAt=2
@@ -187,15 +187,43 @@ route.reachable={'e'}
 check(P.path(route,defs,losses)=='e','Do not stall on a forced encounter')
 route.reachable={'e','n'}
 route.nodes.n.t='shop'
-check(P.path(route,defs)=='n','Take funded merchant before boss over extra elite')
+check(P.path(route,defs)=='e','Healthy team can pursue another elite even with merchant option')
 fallen.dead=true;fallen.hp=0
 route.shop={buys={}}
 check(P.shop(route,cfg)=='respite','Merchant revives before shopping for more supports')
 local depleted={stage=2,deck={card(17),card(6,'Base',0.39),fallen}}
 check(P.bossLevel(depleted,opts,defs,{})==1,'Two survivors start at minimum difficulty')
 fallen.dead=false;fallen.hp=1
-check(P.bossLevel(weak.run,opts,defs,{})==5,'Healthy stage two retains configured maximum')
+check(P.bossLevel(weak.run,opts,defs,{})==4,'Healthy stage two caps boss at four')
 check(P.bossLevel(weak.run,opts,defs,{bossCaps={[2]=3}})==3,'Retry cap survives recovery')
+weak.run.stage=3
+check(P.bossLevel(weak.run,opts,defs,{})==2,'Healthy third stage boss at level two')
+weak.run.stage=4;weak.run.lives=2
+check(P.bossLevel(weak.run,opts,defs,{})==1,'Late boss with weakened team at level one')
+check(P.shop({stage=1,coins=29,shop={buys={support=2}},deck={card(1)}},cfg,defs)=='buff','Stage one buys early buff')
+local shop={stage=2,coins=85,shop={buys={}},deck={card(1),card(7),card(9),card(2),card(3),card(6,'Base',0)},supDeck={1,2,3,4,5}}
+check(P.shop(shop,cfg,defs)=='buff','Do not buy extra support or heal a fallen reserve')
+shop.deck[1].hp=0.4; shop.deck[2].hp=0.35
+check(P.shop(shop,cfg,defs)=='respite','Recover two badly hurt core cards before buffs')
+defs[19]={name='Desert Warlord',type='Attack'}
+defs[20]={name='Fairy Queen',type='Attack'}
+defs[21]={name='Partner Killer',type='Attack'}
+local trio={deck={card(19),card(13),card(8),card(1),card(20),card(6)}}
+local lineup=P.team(trio,defs,{},true)
+check(lineup.atk[5]==5 and table.find(lineup.atk,1) and table.find(lineup.atk,3),'Keep three backline skills with Fairy Queen last')
+trio.deck[3]=card(21)
+lineup=P.team(trio,defs,{},true)
+check(lineup.atk[1]==4 and lineup.atk[2]==3 and lineup.atk[5]==5,'Partner Killer immediately follows carry')
+local previous={atk={2,1,0,0,0},sup={["1"]=1,["2"]=2}}
+local protect={stage=2,deckCap=3,deck={card(6),card(13),card(17)},team=previous,
+    supDeck={card(5),card(4)},supDeckCap=2,draft={remaining=3,offers={1}}}
+check(P.pick(protect.draft,protect,defs,{},false).replaceIdx==3,"Full deck only replaces bench cards")
+protect.team={}
+check(P.pick(protect.draft,protect,defs,{},false,previous).replaceIdx==3,"Boss reset still protects earlier attackers")
+check(P.pick(protect.draft,protect,defs,{},false).option==0,"Skip when boss reset hides old formation on reload")
+check(P.pick({offers={4}},protect,defs,{},true,previous).option==0,"Never replace attached supports")
+local paired=P.team(protect,defs,{},true,previous)
+check(paired.sup[table.find(paired.atk,2)]==1 and paired.sup[table.find(paired.atk,1)]==2,"Support stays with attacker after reordering")
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")

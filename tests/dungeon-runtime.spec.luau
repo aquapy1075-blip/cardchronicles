@@ -159,7 +159,7 @@ for _=1,130 do
 end
 local completed,_,levels,supported=f.results()
 check(completed==1,'Simulated three-stage run finishes')
-check(levels[1]==5 and levels[2]==4,'Confirmed boss loss lowers next attempt by one level')
+check(levels[1]==4 and levels[2]==3,'Confirmed boss loss lowers next attempt by one level')
 check(supported,'Rebuild attaches actual support indices')
 check(f.runtime.status().recordedBattles>=7,'Battle results recorded from authoritative state')
 f.runtime.configure({protect=true})
@@ -231,6 +231,25 @@ local exported=m.files[m.runtime.exportHistory().path]
 for _,v in ipairs({'source=manual','option=2','DungeonShopBuy','FatesChanged','Upgrade','TeamChanged','level=4','won=true','won=false','attached support'}) do
     check(exported:find(v,1,true),'Manual export contains '..v)
 end
+r.nodes={shop={t='shop'},boss2={t='boss'}}
+r.current='shop';r.reachable={'boss2'};r.difficulty=nil
+m.step()
+r.inFight=true
+m.step()
+r.stage=3;r.inFight=false;r.current=nil;r.nodes={};r.bossResults={{difficulty=4},{difficulty=2}}
+m.step()
+local log=m.files[m.runtime.exportHistory().path]
+check(m.runtime.status().recordedBattles==3 and log:find('node=boss2',1,true) and log:find('level=2',1,true),
+    'Boss after shop recorded on stage change with confirmed difficulty')
+r.nodes={first={t='normal'},second={t='elite'}};r.current='first';r.reachable={'second'}
+m.step()
+r.inFight=true
+m.step()
+r.inFight=false;r.wins+=1;r.current='second'
+m.step(2)
+log=m.files[m.runtime.exportHistory().path]
+check(m.runtime.status().recordedBattles==4 and log:find('node=second',1,true) and log:find('encounter=elite',1,true),
+    'Record actual encounter instead of previous room')
 local count=m.runtime.status().decisions
 m.runtime.configure({manual=false})
 r.team={};m.step()

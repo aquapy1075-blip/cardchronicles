@@ -10,11 +10,14 @@ local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
     ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 290,
     ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 270,
     ["Fire Fist"] = 280, -- Entei: entry burst, burn and conditional follow-up.
+    ["Rank 1 Hero"] = 288, ["Shining One"] = 271, ["Ice Queen"] = 256,
+    ["The Lie Eater"] = 244, ["Sorcerer Hunter"] = 234, ["All Seer"] = 225,
     ["Cyber Punk"] = 225, ["Pantera"] = 212, ["Smartest Scientist"] = 205,
     ["Sand Ninja"] = 162, ["Psychic Girl"] = 155, ["Steel Spider"] = 90 }
 local rearRatings = { ["Storm Dragon"] = 265, ["Child of War"] = 268, ["Team Seven"] = 338, ["Masterias Sol"] = 335, ["Final Boss"] = 290,
     ["Double seven"] = 220, ["Destiny"] = 230, ["Kessoku Guitarists"] = 310, ["Cinderella Gray"] = 300,
-    ["Guardian Of Secrets"] = 295, ["Mother Shadow"] = 270,
+    ["Desert Warlord"] = 318, ["Fairy Queen"] = 282, ["Partner Killer"] = 276,
+    ["Japan's Defense"] = 280, ["Guardian Of Secrets"] = 305, ["Mother Shadow"] = 270,
     ["Celeb 17"] = 245, ["Celeb 17 (Unsealed)"] = 245 }
 local supportRatings = { ["Spirit Fox"] = 292, ["Mysterious Elixir"] = 235,
     ["Raccoon"] = 215, ["Holy Sword"] = 185, ["Death Surgeon"] = 160, ["Alchemy Circle"] = 95, ["Witch of Envy"] = 310, ["Magic Library"] = 295,
@@ -97,12 +100,13 @@ function P.score(card, defs, opts, deck, includeHP)
             if P.rear(c, defs) then helpers += 1 end
         end
         score /= 1 + same * (if helper then 0.8 else 0.3)
-        if helper and helpers >= (opts.rearSlots or 1) then
+        local slots = opts.rearSlots or (if #deck >= 4 then 3 else 2)
+        if helper and helpers >= slots then
             local better = 0
             for _, other in ipairs(deck) do
                 if P.rear(other, defs) and P.score(other, defs, opts) >= score then better += 1 end
             end
-            if better >= (opts.rearSlots or 1) then score *= 0.45 end
+            if better >= slots then score *= 0.45 end
         end
     end
     return score
@@ -159,7 +163,7 @@ function P.fateSlot(run, opts, config)
     end
     return slot, wanted
 end
-function P.team(run, defs, opts, boss)
+function P.team(run, defs, opts, boss, previous)
     local combat, rear, supports = {}, {}, {}
     for i, c in ipairs(run.deck or {}) do
         if c.dead ~= true and (tonumber(c.hp) or 1) > 0 then
@@ -171,8 +175,17 @@ function P.team(run, defs, opts, boss)
     table.sort(combat, best); table.sort(rear, best)
     local chosen = {}
     local reserve = math.min(opts.rearSlots or 1, #rear, 4)
-    if not opts.rearSlots and rear[2] and rear[2].score >= 275 and rear[1].c.id ~= rear[2].c.id
-        and (not combat[4] or rear[2].score > combat[4].score) then reserve = 2 end
+    -- Two front carries can benefit from three distinct battle-start effects.
+    if not opts.rearSlots and #rear > 0 then
+        local seen = {[rear[1].c.id] = true}
+        for i = 2, math.min(3,#rear) do
+            local helper = rear[i]
+            local displaced = combat[6-i]
+            if seen[helper.c.id] or helper.score < 275 or (displaced and helper.score <= displaced.score) then break end
+            reserve = i
+            seen[helper.c.id] = true
+        end
+    end
     local take = math.min(5 - reserve, #combat)
     for i = 1, take do table.insert(chosen, combat[i]) end
     for i = 1, math.min(5 - #chosen, #rear) do table.insert(chosen, rear[i]) end
@@ -187,7 +200,16 @@ function P.team(run, defs, opts, boss)
     table.sort(chosen, function(a, b)
         local ar, br = P.rear(a.c, defs), P.rear(b.c, defs)
         if ar ~= br then return not ar end
-        if ar then return best(a, b) end
+        if ar then
+            local function order(v)
+                local name = P.definition(v.c, defs).name
+                if name == "Partner Killer" then return 0 end
+                if name == "Fairy Queen" then return 2 end
+                return 1
+            end
+            if order(a) ~= order(b) then return order(a) < order(b) end
+            return best(a, b)
+        end
         if not boss then
             local function opener(c)
                 local n = P.definition(c, defs).name
@@ -199,6 +221,21 @@ function P.team(run, defs, opts, boss)
         if a.score == b.score then return a.i < b.i end
         return if boss then a.score > b.score else a.score < b.score
     end)
+    -- Partner Killer assists the unit immediately ahead. Keep support targeting
+    -- independent of formation and keep Fairy Queen at the back.
+    for slot, v in ipairs(chosen) do
+        if slot >= 3 and P.definition(v.c, defs).name == "Partner Killer" then
+            local strongest = 1
+            for j = 2, slot-1 do
+                if best(chosen[j],chosen[strongest]) then strongest = j end
+            end
+            if not P.rear(chosen[strongest].c,defs) and strongest ~= slot-1 then
+                table.remove(chosen, slot)
+                table.insert(chosen, strongest+1, v)
+            end
+            break
+        end
+    end
     for i, c in ipairs(run.supDeck or {}) do
         if c.dead ~= true then table.insert(supports, {i = i, score = P.score(c, defs, opts)}) end
     end
@@ -211,10 +248,31 @@ function P.team(run, defs, opts, boss)
     end)
     local payload = {atk = {0, 0, 0, 0, 0}, sup = {}}
     for i, v in ipairs(chosen) do payload.atk[i] = v.i end
-    for i, support in ipairs(supports) do
-        if not targets[i] then break end
-        for slot, v in ipairs(chosen) do
-            if v.i == targets[i].i then payload.sup[slot] = support.i; break end
+    -- Track attachments by deck index, not formation slot. Preserve a carry's
+    -- support while both remain selected; fill empty positions in score order.
+    local selected, assigned = {}, {}
+    for i = 1, math.min(#targets,#supports) do selected[supports[i].i] = true end
+    local function retain(team)
+        if not team then return end
+        for slot, idx in pairs(team.atk or {}) do
+            local support = tonumber((team.sup or {})[slot] or (team.sup or {})[tostring(slot)])
+            local destination = table.find(payload.atk, tonumber(idx))
+            if destination and tonumber(idx) ~= 0 and selected[support] and not assigned[support] and not payload.sup[destination] then
+                payload.sup[destination] = support
+                assigned[support] = true
+            end
+        end
+    end
+    retain(run.team)
+    retain(previous)
+    local nextSupport = 1
+    for _, target in ipairs(targets) do
+        local slot = table.find(payload.atk, target.i)
+        if not payload.sup[slot] then
+            while supports[nextSupport] and assigned[supports[nextSupport].i] do nextSupport += 1 end
+            if not supports[nextSupport] then break end
+            payload.sup[slot] = supports[nextSupport].i
+            nextSupport += 1
         end
     end
     return payload
@@ -228,7 +286,7 @@ function P.sameTeam(a, b)
     end
     return true
 end
-function P.pick(offer, run, defs, opts, support)
+function P.pick(offer, run, defs, opts, support, previous)
     local deck = if support then run.supDeck or {} else run.deck or {}
     local cap = tonumber(if support then run.supDeckCap else run.deckCap) or 10
     local helpers, attackers = 0, 0
@@ -254,8 +312,22 @@ function P.pick(offer, run, defs, opts, support)
     if not bestIdx then return nil, "No readable card offers" end
     local payload = {offerId = offer.offerId, option = bestIdx}
     if #deck >= cap then
+        local protected = {}
+        local function protect(team)
+            local slots = team and (if support then team.sup else team.atk)
+            for _, raw in pairs(slots or {}) do
+                local idx = tonumber(raw)
+                if idx and idx > 0 then protected[idx] = true end
+            end
+        end
+        protect(run.team)
+        protect(previous)
+        if not next(protected) and (run.stage or 1) > 1 and run.draft and (run.draft.remaining or 0) > 0 then
+            return {offerId = offer.offerId, option = 0}, "Skip: prior formation unavailable"
+        end
         local replace, lowest
         for i, c in ipairs(deck) do
+            if protected[i] then continue end
             local swapHelper = P.rear(c, defs) and P.rear(bestCard, defs)
             if support or (P.border(c) == 0 and (not P.rear(c, defs) or swapHelper)) then
                 local score = P.score(c, defs, opts)
@@ -264,7 +336,7 @@ function P.pick(offer, run, defs, opts, support)
         end
         if not replace or (not neededIdx and bestScore <= lowest) then
             payload.option = 0
-            return payload, "Skip: keep upgraded cards and rear helpers"
+            return payload, "Skip: preserve active team and upgrades"
         end
         payload.replaceIdx = replace
     end
@@ -292,11 +364,12 @@ local function readiness(run, defs)
 end
 function P.bossLevel(run, opts, defs, memory)
     local stage = tonumber(run.stage) or 1
-    local cap = math.min(math.clamp(tonumber(opts.bossLevel) or 5, 1, 5), (memory.bossCaps or {})[stage] or 5)
+    local cap = math.min(math.clamp(tonumber(opts.bossLevel) or 4, 1, 4),
+        (memory.bossCaps or {})[stage] or 4, if stage >= 3 then 2 else 4)
     if stage < 2 then return cap end
     local top, alive, health = readiness(run, defs)
     if alive < 5 or health < 0.65 or top[1].hp == 0 or run.lives == 1 then return 1 end
-    if health < 0.85 or top[1].hp < 0.65 or run.lives == 2 then return math.min(cap, 2) end
+    if health < 0.85 or top[1].hp < 0.65 or run.lives == 2 then return if stage >= 3 then 1 else math.min(cap, 2) end
     return cap
 end
 function P.path(run, defs, memory)
@@ -329,10 +402,9 @@ function P.path(run, defs, memory)
                 local elite = if n.t == "elite" then (if early then 1 else -1) else 0
                 local fire = if n.t == "rest" and not n.used then 1 else 0
                 local shop = if n.t == "shop" and nodes[nextId].t == "boss" then 1 else 0
-                -- A funded merchant before the boss is worth more than another elite.
-                local score = {tail[1] + elite + (if seekShop and early then 2 * shop else 0),
+                local score = {tail[1] + elite,
                     tail[2] + (if seekShop then 2 * shop + fire else fire), tail[3] + shop,
-                    tail[4] + (if n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
+                    tail[4] + (if run.stage == 1 and n.t == "normal" then 3 elseif n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
                 if better(score, best) then best = score end
             end
         end
@@ -351,26 +423,38 @@ function P.path(run, defs, memory)
     end
     return bestId or (run.reachable or {})[1]
 end
-function P.shop(run, config)
+function P.shop(run, config, defs)
     local buys, coins = (run.shop or {}).buys or {}, tonumber(run.coins) or 0
     local function can(key, cap)
         local item = (config.SHOP_ITEMS or {})[key]
         local cost = if type(item) == "table" then tonumber(item.cost or item.price) else tonumber(item)
         return cost and cost > 0 and coins >= cost and (not cap or (tonumber(buys[key]) or 0) < cap)
     end
-    if (run.stage or 1) >= 2 and can("respite") then
-        for _, c in ipairs(run.deck or {}) do
-            if c.dead or (c.hp or 1) < 0.7 then return "respite" end
+    local stage = run.stage or 1
+    if can("respite") then
+        local top, alive = readiness(run, defs or {})
+        if stage >= 3 then
+            for _, c in ipairs(run.deck or {}) do
+                if P.border(c) >= 3 and (c.dead or (c.hp or 1) < 0.6) then return "respite" end
+            end
         end
+        local field = {}
+        for _, idx in pairs((run.team or {}).atk or {}) do
+            local card = (run.deck or {})[idx]
+            if card then table.insert(field, {hp = if card.dead then 0 else card.hp or 1}) end
+        end
+        if #field == 5 then top = field end
+        local hurt, missing = 0, 0
+        for i = 1, math.min(#top, 5) do
+            if top[i].hp < 0.7 then hurt += 1 end
+            if top[i].hp == 0 then missing += 1 end
+        end
+        if alive < math.min(5,#top) or (top[1] and top[1].hp == 0) then return "respite" end
+        if stage >= 2 and (missing > 0 or hurt >= 2 or (top[1] and top[1].hp < 0.25)) then return "respite" end
+        if stage >= 3 and hurt > 0 then return "respite" end
     end
-    if can("support", 2) then return "support" end
-    local hurt = false
-    for _, c in ipairs(run.deck or {}) do if c.dead == true or (tonumber(c.hp) or 1) < 1 then hurt = true end end
-    if hurt and can("respite") then return "respite" end
-    local lastStage = tonumber(run.endAt)
-    if lastStage and lastStage > 0 then lastStage -= 1 end
-    if not lastStage or lastStage <= 0 then lastStage = if not run.endless then config.STAGES or 3 else nil end
-    if lastStage and (tonumber(run.stage) or 1) >= lastStage and can("buff", config.BUFF_BUY_CAP or 8) then return "buff" end
+    if #(run.supDeck or {}) < 5 and can("support", 2) then return "support" end
+    if can("buff", config.BUFF_BUY_CAP or 8) then return "buff" end
     return nil
 end
 function P.plan(state, opts, defs, config, memory)
@@ -430,7 +514,7 @@ function P.plan(state, opts, defs, config, memory)
         return action("DungeonRewardPick", {{option = "upgrade", target = target}}, "Upgrade " .. (name or "available card"))
     end
     if type(run.pendingHand) == "table" then
-        local payload, note = P.pick(run.pendingHand, run, defs, opts, run.pendingHand.kind == "sup")
+        local payload, note = P.pick(run.pendingHand, run, defs, opts, run.pendingHand.kind == "sup", memory.lastTeam)
         if not payload then return nil, note end
         return action("DungeonHandPick", {payload}, note)
     end
@@ -439,7 +523,7 @@ function P.plan(state, opts, defs, config, memory)
             local slot, wanted = P.fateSlot(run, opts, config)
             if slot then return action("DungeonSlotReroll", {slot}, "Free Fate reroll: " .. slot .. (wanted and " (aim for " .. wanted .. ")" or "")) end
         end
-        local payload, note = P.pick(run.draft, run, defs, opts, false)
+        local payload, note = P.pick(run.draft, run, defs, opts, false, memory.lastTeam)
         if not payload then return nil, note end
         return action("DungeonDraftPick", {payload}, note)
     end
@@ -468,8 +552,7 @@ function P.plan(state, opts, defs, config, memory)
         return action("DungeonRestPick", {{option = "team"}}, "Rest: heal team")
     end
     if type(run.shop) == "table" then
-        local shopRun = table.clone(run); shopRun.endAt = endAt
-        local item = P.shop(shopRun, config)
+        local item = P.shop(run, config, defs)
         if item then return action("DungeonShopBuy", {item, 0}, "Merchant: " .. item) end
     end
     local nodeId = P.path(run, defs, memory)
@@ -477,7 +560,7 @@ function P.plan(state, opts, defs, config, memory)
     local node = (run.nodes or {})[nodeId]
     if not node then return nil, "Unreadable dungeon node" end
     if node.t == "normal" or node.t == "elite" or node.t == "boss" or node.t == "mystery" then
-        local team = P.team(run, defs, opts, node.t == "boss" or node.t == "elite")
+        local team = P.team(run, defs, opts, node.t == "boss" or node.t == "elite", memory.lastTeam)
         if team.atk[1] == 0 then return nil, "No living attack cards; manual recovery required" end
         if not P.sameTeam(team, run.team) then return action("DungeonSetTeam", {team}, "Rebuild team: carry + rear helpers + attached supports") end
     end

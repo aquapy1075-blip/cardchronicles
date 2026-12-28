@@ -8,7 +8,7 @@ return function(ctx)
     local api = native._P1Api
     assert(type(api) == "table" and type(api.invoke) == "function", "Dungeon client API unavailable")
     local state = {enabled = false, ownsCombat = false, note = "Off", actions = 0,
-        settings = {protect = true, travel = true, record = true, manual = false, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5,
+        settings = {protect = true, travel = true, record = true, manual = false, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 4,
             fateScores = P.fateScores(defs, config), fates = {feature = {}, pack = {}, weather = {}}}}
     local function emptyHistory()
         return {schema = 1, scriptVersion = ctx.version, build = game.PlaceVersion,
@@ -139,7 +139,7 @@ return function(ctx)
     local function recordBattle(s, action, runId)
         local r = s.run
         local n = r and (r.nodes or {})[action.args[1].nodeId]
-        if not n or (n.t ~= "boss" and n.t ~= "normal" and n.t ~= "elite" and n.t ~= "mystery") then return end
+        if not runId and (not n or (n.t ~= "boss" and n.t ~= "normal" and n.t ~= "elite" and n.t ~= "mystery")) then return end
         local level = action.args[1].difficulty or 1
         local cards = {}
         local function add(c, slot, kind)
@@ -153,10 +153,11 @@ return function(ctx)
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
         local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
-            node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n.t,
+            node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
             team = r.team, fates = r.slots, cards = cards, record = runId ~= nil or state.settings.record}
         if runId then return battle end
+        memory.lastTeam = r.team
         history.active = battle
         saveHistory()
     end
@@ -239,25 +240,44 @@ return function(ctx)
             local prior = ((before.shop or {}).buys or {})[item] or 0
             if count > prior then log("DungeonShopBuy", {item = item, count = count-prior, coinsAfter = r.coins}) end
         end
-        local node = (r.nodes or {})[r.current]
-        if node and (r.current ~= before.current or (r.inFight and (fresh or not before.inFight))) then
-            local payload = {nodeId = r.current, encounter = node.t, difficulty = node.difficulty or r.difficulty}
-            log("DungeonNodeSelect", payload, s)
-            if r.inFight then
-                manualBattle = recordBattle(s, {args = {payload}}, manualId)
-                if manualBattle then manualBattle.level = payload.difficulty end
-            end
-        end
-        if manualBattle and not r.inFight then
-            local b = manualBattle
-            local lost = r.lives and b.lives and r.lives < b.lives
-            local won = (r.wins or 0) > b.wins or (r.stage or 1) > b.stage or r.endReason == "cleared"
+        -- During combat current can still point at the last cleared room (even a shop).
+        -- Preserve the team on entry and assign the encounter only upon confirmation.
+        if r.inFight and (fresh or not before.inFight) then
+            local target = before.current ~= r.current and r.current or nil
+            if not target and #(before.reachable or {}) == 1 then target = before.reachable[1] end
+            manualBattle = recordBattle(s, {args = {{nodeId = target}}}, manualId)
+            manualBattle.start = s
+            manualBattle.level = r.difficulty
+        elseif manualBattle and not r.inFight then
+            local battle = manualBattle
+            local lost = r.lives and battle.lives and r.lives < battle.lives
+            local advanced = (r.stage or 1) > battle.stage or r.endReason == "cleared"
+            local won = (r.wins or 0) > battle.wins or advanced
             if lost or won then
-                b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
-                P.recordBattleResult(history,b,not lost)
+                local start = battle.start
+                battle.start = nil
+                local nodes = start.run.nodes or {}
+                if advanced then
+                    battle.encounter = "boss"
+                    for id, node in pairs(nodes) do
+                        if node.t == "boss" then battle.node = id; break end
+                    end
+                    local result = (r.bossResults or {})[battle.stage]
+                    if type(result) == "table" then battle.level = result.difficulty or battle.level end
+                elseif r.current and (r.current ~= start.run.current or (not battle.node and not start.run.reachable)) then
+                    battle.node = r.current
+                    battle.encounter = ((r.nodes or {})[r.current] or nodes[r.current] or {}).t or "unknown"
+                end
+                if battle.encounter ~= "boss" then battle.level = nil end
+                log("DungeonNodeSelect", {nodeId = battle.node, encounter = battle.encounter, difficulty = battle.level}, start)
+                battle.livesAfter, battle.deckAfter, battle.supportsAfter = r.lives, r.deck, r.supDeck
+                P.recordBattleResult(history,battle,not lost)
                 changed = true
                 manualBattle = nil
             end
+        elseif not r.inFight and r.current and r.current ~= before.current then
+            local node = (r.nodes or {})[r.current]
+            if node then log("DungeonNodeSelect", {nodeId = r.current, encounter = node.t}, s) end
         end
         if r.concluded and not before.concluded then log("RunEnded", {reason = r.endReason}, s) end
         if changed then saveHistory() end
@@ -328,6 +348,7 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.lastTeam = nil
             memory.nodeLosses = {}
             memory.rerolled = false
         elseif action.key == "DungeonSlotReroll" then
@@ -393,8 +414,8 @@ return function(ctx)
     local dungeonOption = tab:AddDropdown("CCDungeonMap", {Title = "Dungeon", Values = {"Magical Leyline", "Dragon's Den"}, Default = 1})
     dungeonOption:OnChanged(function(v) onSetting("dungeon", dungeonNames[v] or "MagicalLeyline") end)
     options.dungeon = dungeonOption
-    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 5, Min = 1, Max = 5, Rounding = 0})
-    levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 5)) end)
+    local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 4, Min = 1, Max = 4, Rounding = 0})
+    levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 4)) end)
     options.bossLevel = levelOption
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
         Description = "4 = finish stage 3 and end immediately upon entering stage 4. Works with Endless stages 4, 5 and beyond. 0 = disabled.",
@@ -423,7 +444,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Weakened teams lower boss difficulty from stage 2."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Boss caps: 4 in stages 1-2, 2 from stage 3. Injuries lower difficulty."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
