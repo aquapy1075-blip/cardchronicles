@@ -8,11 +8,8 @@ return function(ctx)
     local api = native._P1Api
     assert(type(api) == "table" and type(api.invoke) == "function", "Dungeon client API unavailable")
     local state = {enabled = false, ownsCombat = false, note = "Off", actions = 0,
-        settings = {protect = true, travel = true, record = true, manual = false, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5, rearSlots = 1,
-            fates = {feature = {}, pack = {}, weather = {}},
-            carryPriority = "Chimera King, The Struggler, Blood Reaper, Golden Girl",
-            rearPriority = "Kessoku Guitarists, Cinderella Gray, Guardian Of Secrets, Mother Shadow",
-            supportPriority = "Witch of Envy, Magic Library, Ninja Mice, Cavalry Captain, Calligraphy Brush"}}
+        settings = {protect = true, travel = true, record = true, manual = false, endAt = 0, dungeon = "MagicalLeyline", bossLevel = 5,
+            fateScores = P.fateScores(defs, config), fates = {feature = {}, pack = {}, weather = {}}}}
     local function emptyHistory()
         return {schema = 1, scriptVersion = ctx.version, build = game.PlaceVersion,
             placeId = game.PlaceId, seen = {}, recent = {}, decisions = {}, definitions = {}, battles = 0}
@@ -323,6 +320,9 @@ return function(ctx)
             if not checked or checked.key ~= "DungeonEnter" then state.note = why or "Entry state changed; rechecking"; return end
             action = checked
             memory.bossCaps = {}
+            memory.rerolled = false
+        elseif action.key == "DungeonSlotReroll" then
+            memory.rerolled = true
         elseif action.key == "DungeonDraftPick" then
             api.enter() -- Advance only the native intro UI, without consuming another run.
         elseif action.key == "DungeonNodeSelect" then
@@ -395,9 +395,6 @@ return function(ctx)
         if n and n == n and n >= 0 and n <= 9999 then onSetting("endAt", math.floor(n)) end
     end)
     options.endAt = endOption
-    local rearOption = tab:AddSlider("CCDungeonRearSlots", {Title = "Reserved rear helper slots", Default = 1, Min = 1, Max = 2, Rounding = 0})
-    rearOption:OnChanged(function(v) onSetting("rearSlots", math.clamp(math.floor(v), 1, 2)) end)
-    options.rearSlots = rearOption
     for _, row in ipairs({{"feature", "Feature Fate", config.SLOT_FEATURES}, {"pack", "Pack Fate", config.SLOT_PACKS},
         {"weather", "Weather Fate", config.SLOT_WEATHERS}}) do
         local key = row[1]
@@ -416,14 +413,8 @@ return function(ctx)
         end)
         options["fate_" .. key] = option
     end
-    tab:AddParagraph({Title = "Fate rerolls", Content = "Empty = accept any. One initial free reroll: Feature, then Pack, then Weather. Fortuna rerolls a non-preferred Fate; Pandora preserves your cards."})
-    for _, row in ipairs({{"carryPriority", "Carry priority"}, {"rearPriority", "Rear helper priority"}, {"supportPriority", "Attached support priority"}}) do
-        local key = row[1]
-        local option = tab:AddInput("CCDungeon_" .. key, {Title = row[2], Default = state.settings[key], Finished = true,
-            Placeholder = "Card names separated by commas"})
-        option:OnChanged(function(v) onSetting(key, tostring(v)) end)
-        options[key] = option
-    end
+    tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Seek elites in stages 1-2, then avoid elites and prioritize campfires."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,

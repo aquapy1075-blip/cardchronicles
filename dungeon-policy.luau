@@ -3,22 +3,22 @@ local P = {}
 local borders = {Base = 0, Gold = 1, Magmatic = 2, Abyssal = 3, Mystic = 4, Chronicle = 5}
 local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
     ["Blood Reaper"] = 285, ["Golden Girl"] = 280, ["Chairzen"] = 270,
-    ["Dragon Witch"] = 270, ["The First Emperor"] = 265, ["Reborn King"] = 255 }
-local rearRatings = { ["Kessoku Guitarists"] = 310, ["Cinderella Gray"] = 300,
+    ["Dragon Witch"] = 270, ["Reborn King"] = 255,
+    ["White Reaper"] = 324, ["Slime God"] = 305, ["Lost From Light"] = 300,
+    ["Lord of Mysteries"] = 276, ["Monkey King"] = 295, ["Hunter Chairman"] = 278,
+    ["Planet Devourer"] = 252, ["The Dealer"] = 250, ["Strongest Man"] = 245,
+    ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 290,
+    ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 270,
+    ["Cyber Punk"] = 225, ["Pantera"] = 212, ["Smartest Scientist"] = 205,
+    ["Sand Ninja"] = 162, ["Psychic Girl"] = 155, ["Steel Spider"] = 90 }
+local rearRatings = { ["Storm Dragon"] = 265, ["Child of War"] = 268, ["Team Seven"] = 338, ["Masterias Sol"] = 335, ["Final Boss"] = 290,
+    ["Double seven"] = 220, ["Destiny"] = 230, ["Kessoku Guitarists"] = 310, ["Cinderella Gray"] = 300,
     ["Guardian Of Secrets"] = 295, ["Mother Shadow"] = 270,
     ["Celeb 17"] = 245, ["Celeb 17 (Unsealed)"] = 245 }
-local supportRatings = { ["Witch of Envy"] = 310, ["Magic Library"] = 295,
+local supportRatings = { ["Spirit Fox"] = 292, ["Mysterious Elixir"] = 235,
+    ["Raccoon"] = 215, ["Holy Sword"] = 185, ["Death Surgeon"] = 160, ["Alchemy Circle"] = 95, ["Witch of Envy"] = 310, ["Magic Library"] = 295,
     ["Ninja Mice"] = 280, ["Cavalry Captain"] = 265, ["Calligraphy Brush"] = 250 }
 local function norm(s) return tostring(s or ""):lower():gsub("^%s+", ""):gsub("%s+$", "") end
-function P.priorityList(text)
-    local result = {}
-    local rank = 0
-    for name in tostring(text or ""):gmatch("[^,\n]+") do
-        local key = norm(name)
-        if key ~= "" and not result[key] then result[key] = math.max(230, 330 - rank * 10); rank += 1 end
-    end
-    return result
-end
 function P.recordBattleResult(history, battle, won)
     if type(won) ~= "boolean" or not battle or history.seen[battle.key] then return false end
     history.seen[battle.key] = true
@@ -46,6 +46,9 @@ function P.rear(card, defs)
     if rearRatings[d.name] then return true end
     local desc = norm(d.abilityDesc)
     return desc:find("before every ally turn", 1, true) ~= nil
+        or (desc:find("after every ally turn", 1, true) ~= nil and not desc:find("fatal hit", 1, true))
+        or (desc:find("on battle start", 1, true) ~= nil and (desc:find("grant all allies", 1, true) ~= nil
+            or desc:find("buff your team", 1, true) ~= nil))
         or ((desc:find("off field", 1, true) or desc:find("off-field", 1, true))
             and (desc:find("ally", 1, true) or desc:find("allies", 1, true))) ~= nil
 end
@@ -57,15 +60,26 @@ function P.score(card, defs, opts, deck, includeHP)
     local support = card.kind == "sup" or d.type == "Support"
     local helper = not support and P.rear(card, defs)
     local text = norm(d.abilityDesc)
+    -- Separate repeated sustain, mitigation and damage from one-time entry/death effects.
+    local function has(term) return text:find(term, 1, true) ~= nil end
     local score = 100
-    -- Modest fallback bonuses are heuristics, not a claim of a verified tier list.
-    for _, term in ipairs({"heal", "revive", "shield", "damage reduction", "lifesteal", "stun", "all enemies"}) do
-        if text:find(term, 1, true) then score += 15 end
-    end
+    local repeatable = has("every turn") or has("every other turn") or has("each turn") or has("every 2 turns")
+    local sustain = has("heal ") or has("heals ") or has("lifesteal") or has("gain max hp")
+    local defense = has("shield") or has("damage reduction") or has("redirect") or has("dodge")
+    local offense = has("bonus dmg") or has("additional attack") or has("follow up") or has("x damage")
+        or has("more damage") or has("attack again") or has("double attack")
+    if sustain then score += if repeatable then 62 else 31 end
+    if defense then score += 40 end
+    if offense then score += if repeatable then 54 else 32 end
+    if has("first fatal hit") or has("revive") then score += 40 end
+    if has("stun") or has("seal") or has("reduce their dmg") then score += 28 end
+    if has("all enemies") or has("all enemy cards") then score += 24 end
+    if (sustain or defense) and offense then score += 32 end
+    if has("permanently") or has("after every kill") then score += 20 end
+    if has("on death") and not support then score -= 18 end
+    if has("sacrifice") and not sustain then score -= 20 end
+    if helper then score += 65 end
     score = (if support then supportRatings[d.name] else if helper then rearRatings[d.name] else carryRatings[d.name]) or score
-    local custom = if support then opts.supportPriority else if helper then opts.rearPriority else opts.carryPriority
-    local override = P.priorityList(custom)[norm(d.name)]
-    score = override or score
     score *= 1 + P.border(card) * 0.15
     if includeHP then
         if card.dead == true or (tonumber(card.hp) or 1) <= 0 then return -1 end
@@ -78,18 +92,67 @@ function P.score(card, defs, opts, deck, includeHP)
             if P.rear(c, defs) then helpers += 1 end
         end
         score /= 1 + same * (if helper then 0.8 else 0.3)
-        if helper and helpers >= (opts.rearSlots or 1) then score *= 0.7 end
+        if helper and helpers >= (opts.rearSlots or 1) then
+            local better = 0
+            for _, other in ipairs(deck) do
+                if P.rear(other, defs) and P.score(other, defs, opts) >= score then better += 1 end
+            end
+            if better >= (opts.rearSlots or 1) then score *= 0.45 end
+        end
     end
     return score
 end
-function P.fateSlot(run, opts)
+-- Catalogue candidate IDs by source. Actual rolls and availability are server-side.
+local fatePools = {
+    ["Celestial'sDomain"] = {1000000154, 1000000155, 1000000153},
+    ["Graveyard"] = {1000000164, 1000000162, 1000000163},
+    ["GreatCataclysm"] = {1000000147, 1000000149, 1000000148},
+    ["Manga"] = {1000000161, 1000000159, 1000000160},
+    ["Novel"] = {1000000157, 1000000156, 1000000158},
+    ["Resurrected"] = {1000000166, 1000000165},
+    ["animeGame"] = {1000000107, 1000000907, 1000000105, 1000000110, 1000000113, 1000000916, 1000000112, 1000000116, 1000000106, 1000000111, 1000000917, 1000000100, 1000000109, 1000000102, 1000000104, 1000000101, 1000000103, 1000000108, 1000000114, 1000000908, 1000000922, 1000000115},
+    ["bosses"] = {1000000120, 1000000118, 1000000261, 1000000362, 1000000259, 1000000257, 1000000366, 1000000121, 1000000119, 1000000315},
+    ["limited"] = {1000000234, 1000000276, 1000001208, 1000001204, 1000000359, 1000000360, 1000000335, 1000000275, 1000000237, 1000000334, 1000000277, 1000001206, 1000001205, 1000001207, 1000001212, 1000001203, 1000001213, 1000001202, 1000000238, 1000000236, 1000001211, 1000000333, 1000000235, 1000001201},
+    ["monochrome"] = {1000000091, 1000000910, 1000000098, 1000000094, 1000000911, 1000000087, 1000000088, 1000000095, 1000000090, 1000000093, 1000000099, 1000000912, 1000000096, 1000000092, 1000000909, 1000000097, 1000000918, 1000000089},
+    ["raid"] = {1000000306, 1000000305, 1000000354, 1000000308, 1000000304, 1000000930, 1000000929, 1000000353, 1000000355, 1000000310, 1000000931, 1000000300, 1000000311, 1000000307, 1000000928, 1000000301, 1000000309, 1000000302, 1000000303},
+    ["tagteam"] = {1000000248, 1000000247, 1000000241, 1000000117, 1000000251, 1000000249, 1000000913, 1000000252, 1000000244, 1000000242, 1000000246, 1000000914, 1000000919, 1000000254, 1000000245, 1000000250, 1000000253, 1000000920, 1000000921, 1000000240, 1000000243},
+    ["villain"] = {1000000329, 1000000322, 1000000325, 1000000327, 1000000328, 1000000330, 1000000326, 1000000324, 1000000321, 1000000318, 1000000317, 1000000320, 1000000323, 1000000319, 1000000923},
+    ["worldTower"] = {1000000263, 1000000255, 1000000279, 1000000932, 1000000278, 1000000927, 1000000904, 1000000239, 1000000258},
+}
+local categories = {feature = "SLOT_FEATURES", pack = "SLOT_PACKS", weather = "SLOT_WEATHERS"}
+function P.fateScores(defs, config)
+    local scores = {}
+    for fate, ids in pairs(fatePools) do
+        local values = {}
+        for _, id in ipairs(ids) do
+            local card = {id = id}
+            local d = P.definition(card,defs)
+            if d.name and not (config.POOL_EXCLUDE_NAMES or {})[d.name] then
+                table.insert(values, P.score(card, defs, {}))
+            end
+        end
+        table.sort(values, function(a,b) return a > b end)
+        if values[1] then scores[fate] = values[1] + 0.5*(values[2] or 0) + 0.25*(values[3] or 0) end
+    end
+    return scores
+end
+function P.fateSlot(run, opts, config)
+    local slot, wanted, gap = nil, nil, 0
     for _, key in ipairs({"feature", "pack", "weather"}) do
         local selected = opts.fates and opts.fates[key] or {}
         local has = false
         for _, on in pairs(selected) do if on then has = true; break end end
-        if has and not selected[(run.slots or {})[key]] then return key end
+        local current = (run.slots or {})[key]
+        if has and not selected[current] then return key end
+        local ratings = opts.fateScores or {}
+        if not has and ratings[current] then
+            for _, candidate in ipairs((config or {})[categories[key]] or {}) do
+                local gain = (ratings[candidate] or 0) - ratings[current]
+                if gain > gap then slot, wanted, gap = key, candidate, gain end
+            end
+        end
     end
-    return nil
+    return slot, wanted
 end
 function P.team(run, defs, opts, boss)
     local combat, rear, supports = {}, {}, {}
@@ -103,6 +166,8 @@ function P.team(run, defs, opts, boss)
     table.sort(combat, best); table.sort(rear, best)
     local chosen = {}
     local reserve = math.min(opts.rearSlots or 1, #rear, 4)
+    if not opts.rearSlots and rear[2] and rear[2].score >= 275 and rear[1].c.id ~= rear[2].c.id
+        and (not combat[4] or rear[2].score > combat[4].score) then reserve = 2 end
     local take = math.min(5 - reserve, #combat)
     for i = 1, take do table.insert(chosen, combat[i]) end
     for i = 1, math.min(5 - #chosen, #rear) do table.insert(chosen, rear[i]) end
@@ -168,7 +233,7 @@ function P.pick(offer, run, defs, opts, support)
         end
     end
     local needRear = not support and attackers > 0 and helpers < (opts.rearSlots or 1)
-    local needCarry = not support and #deck > 0 and attackers == 0
+    local needCarry = not support and attackers == 0
     local neededIdx, neededScore, neededCard
     local bestIdx, bestScore, bestCard
     for i, raw in ipairs(offer.offers or {}) do
@@ -186,7 +251,8 @@ function P.pick(offer, run, defs, opts, support)
     if #deck >= cap then
         local replace, lowest
         for i, c in ipairs(deck) do
-            if (support or (P.border(c) == 0 and not P.rear(c, defs))) then
+            local swapHelper = P.rear(c, defs) and P.rear(bestCard, defs)
+            if support or (P.border(c) == 0 and (not P.rear(c, defs) or swapHelper)) then
                 local score = P.score(c, defs, opts)
                 if not lowest or score < lowest then replace, lowest = i, score end
             end
@@ -202,41 +268,44 @@ function P.pick(offer, run, defs, opts, support)
         .. " | ability / border / team role"
 end
 function P.path(run)
+    local early = (tonumber(run.stage) or 1) <= 2
     local nodes, memo, visiting = run.nodes or {}, {}, {}
+    local function better(a,b)
+        if not a then return false end
+        if not b then return true end
+        for i = 1, #a do
+            if a[i] ~= b[i] then return a[i] > b[i] end
+        end
+        return false
+    end
     local function evaluate(id, depth)
         if memo[id] then return memo[id] end
-        if visiting[id] or depth > 30 then return {-1, -999, -999} end
         local n = nodes[id]
-        if not n then return {-1, -999, -999} end
-        if n.t == "boss" then return {0, 0, 0} end
+        if not n or visiting[id] or depth > 30 then return nil end
+        if n.t == "boss" then return {0,0,0,0} end
         visiting[id] = true
-        local best = {-1, -999, -999}
-        local edges = n.edges or {}
-        local function better(a, b)
-            for i = 1, 3 do if a[i] ~= b[i] then return a[i] > b[i] end end
-            return false
+        local best
+        for _, nextId in ipairs(n.edges or {}) do
+            local tail = evaluate(nextId, depth + 1)
+            if tail then
+                local elite = if n.t == "elite" then (if early then 1 else -1) else 0
+                local fire = if n.t == "rest" and not n.used then 1 else 0
+                local shop = if n.t == "shop" and nodes[nextId].t == "boss" then 1 else 0
+                local score = {tail[1] + elite, tail[2] + fire, tail[3] + shop,
+                    tail[4] + (if n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
+                if better(score, best) then best = score end
+            end
         end
-        for _, nextId in ipairs(edges) do
-            local rest = evaluate(nextId, depth + 1)
-            local shopBeforeBoss = n.t == "shop" and nodes[nextId] and nodes[nextId].t == "boss"
-            local score = {math.max(rest[1], if shopBeforeBoss then 1 else 0),
-                rest[2] - (if n.t == "elite" then 1 else 0),
-                rest[3] + (if n.t == "mystery" then 2 else if n.t == "shop" or n.t == "rest" then 1 else 0)}
-            if better(score, best) then best = score end
-        end
-        visiting[id] = nil; memo[id] = best
+        visiting[id] = nil
+        memo[id] = best
         return best
     end
     local bestId, bestScore
     for _, id in ipairs(run.reachable or {}) do
-        local s = evaluate(id, 0)
-        local better = not bestScore
-        if bestScore then
-            for i = 1, 3 do if s[i] ~= bestScore[i] then better = s[i] > bestScore[i]; break end end
-        end
-        if better then bestId, bestScore = id, s end
+        local score = evaluate(id, 0)
+        if better(score, bestScore) then bestId, bestScore = id, score end
     end
-    return bestId
+    return bestId or (run.reachable or {})[1]
 end
 function P.shop(run, config)
     local buys, coins = (run.shop or {}).buys or {}, tonumber(run.coins) or 0
@@ -279,8 +348,9 @@ function P.plan(state, opts, defs, config, memory)
     if run.pendingReward then
         local target, highest
         for i, c in ipairs(run.deck or {}) do
-            if (tonumber(c.up) or 0) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
+            if not c.dead and (c.hp or 1) > 0 and P.border(c) < #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1 then
                 local score = P.score(c, defs, opts)
+                if P.rear(c, defs) then score *= 0.35 end
                 if not highest or score > highest then target, highest = i, score end
             end
         end
@@ -292,9 +362,9 @@ function P.plan(state, opts, defs, config, memory)
         return action("DungeonHandPick", {payload}, note)
     end
     if run.draft and (tonumber(run.draft.remaining) or 0) > 0 then
-        if #(run.deck or {}) == 0 and run.slots and run.slotRerollUsed ~= true then
-            local slot = P.fateSlot(run, opts)
-            if slot then return action("DungeonSlotReroll", {slot}, "Free Fate reroll: " .. slot) end
+        if #(run.deck or {}) == 0 and run.slots and run.slotRerollUsed ~= true and not (memory and memory.rerolled) then
+            local slot, wanted = P.fateSlot(run, opts, config)
+            if slot then return action("DungeonSlotReroll", {slot}, "Free Fate reroll: " .. slot .. (wanted and " (aim for " .. wanted .. ")" or "")) end
         end
         local payload, note = P.pick(run.draft, run, defs, opts, false)
         if not payload then return nil, note end
@@ -303,14 +373,25 @@ function P.plan(state, opts, defs, config, memory)
     local current = run.current and (run.nodes or {})[run.current]
     if current and current.t == "mystery" and #(run.reachable or {}) == 0 then
         if current.outcome == "fortuna" then
-            local slot = P.fateSlot(run, opts)
+            local slot, wanted = P.fateSlot(run, opts, config)
             return action("DungeonMysteryAction", {if slot then {action = "reroll", slot = slot} else {action = "skip"}},
-                if slot then "Fortuna: reroll " .. slot else "Fortuna: keep preferred Fates")
+                if slot then "Fortuna: reroll " .. slot .. (wanted and " (aim for " .. wanted .. ")" or "") else "Fortuna: keep preferred Fates")
         elseif current.outcome == "pandora" then
             return action("DungeonMysteryAction", {{action = "skip"}}, "Pandora: preserve drafted cards")
         end
     end
     if current and current.t == "rest" and current.used ~= true then
+        local revive, value, injured, count = nil, -1, nil, 0
+        for i, card in ipairs(run.deck or {}) do
+            if card.dead or (card.hp or 1) <= 0 then
+                local power = P.score(card, defs, opts)
+                if power > value then revive, value = i, power end
+            elseif (card.hp or 1) < 1 then
+                count += 1; injured = i
+            end
+        end
+        if revive then return action("DungeonRestPick", {{option = "revive", target = revive}}, "Rest: revive strongest fallen card") end
+        if count == 1 then return action("DungeonRestPick", {{option = "heal", target = injured}}, "Rest: heal injured card") end
         return action("DungeonRestPick", {{option = "team"}}, "Rest: heal team")
     end
     if type(run.shop) == "table" then
@@ -323,7 +404,7 @@ function P.plan(state, opts, defs, config, memory)
     local node = (run.nodes or {})[nodeId]
     if not node then return nil, "Unreadable dungeon node" end
     if node.t == "normal" or node.t == "elite" or node.t == "boss" or node.t == "mystery" then
-        local team = P.team(run, defs, opts, node.t == "boss")
+        local team = P.team(run, defs, opts, node.t == "boss" or node.t == "elite")
         if team.atk[1] == 0 then return nil, "No living attack cards; manual recovery required" end
         if not P.sameTeam(team, run.team) then return action("DungeonSetTeam", {team}, "Rebuild team: carry + rear helpers + attached supports") end
     end

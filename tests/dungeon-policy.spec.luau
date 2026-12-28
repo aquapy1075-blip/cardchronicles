@@ -72,7 +72,49 @@ check(P.pick({offerId='x',offers={6}},full,defs,opts,false).option==0,"Skip weak
 local map={reachable={'a','b'},nodes={
     a={t='mystery',edges={'x'}},x={t='shop',edges={'boss'}},
     b={t='normal',edges={'elite'}},elite={t='elite',edges={'boss'}},boss={t='boss'}}}
-check(P.path(map)=='a',"Prefer merchant immediately before boss and fewer elites")
+for _,stage in ipairs({1,2,3,5}) do
+    map.stage=stage
+    check(P.path(map)==(if stage<=2 then 'b' else 'a'),"Elite priority at stage "..stage)
+end
+map.nodes.a.t='rest'
+map.nodes.b.t='rest'
+map.nodes.elite.t='rest'
+check(P.path(map)=='b','Two campfires beat one plus merchant late')
+map.nodes.elite.t='elite'
+check(P.path(map)=='a','Avoid late elite despite campfire')
+defs[1000000921]={name='Team Seven',type='Attack'}
+defs[1000000920]={name='State Alchemists',type='Attack'}
+defs[1000000923]={name='Witch of Envy',type='Support'}
+defs[12]={name='Celeb 17',type='Attack'}
+defs[13]={name='Noir',type='Attack'}
+defs[14]={name='Scaling',type='Attack',abilityDesc='Every turn, heal 15% max hp and deal 2x damage.'}
+check(P.score(card(14),defs,{})>P.score(card(6),defs,{}),'Evaluate sustain and damage on unrated carries')
+local cards={card(13),card(12)}
+local choice=P.pick({offers={1000000921,6,13}},{deck=cards},defs,{},false)
+check(choice.option==1,'Prefer Team Seven over duplicate attacker despite existing helper')
+table.insert(cards,card(1000000921))
+check(P.team({deck=cards},defs,{},true).atk[1]==1,'Team Seven stays behind carry')
+local rated={fateScores=P.fateScores(defs,cfg)}
+local fcfg={SLOT_PACKS={'villain','tagteam'}}
+local opening=base()
+opening.run={deck={},slots={pack='villain'},draft={remaining=5,offers={6,13,12}}}
+local slot,target=P.fateSlot(opening.run,rated,fcfg)
+check(slot=='pack' and target=='tagteam','Target Tag Team from available pool strengths')
+check(P.plan(opening,rated,defs,fcfg,{}).key=='DungeonSlotReroll','Use initial free reroll')
+check(P.plan(opening,rated,defs,fcfg,{rerolled=true}).key=='DungeonDraftPick','No second attempt even with stale state')
+opening.run.slots.pack='tagteam'
+check(not P.fateSlot(opening.run,rated,fcfg),'Keep best available Fate')
+local rest=base()
+rest.run={stage=3,current='r',nodes={r={t='rest'}},deck=cards}
+cards[1].dead=true; cards[2].hp=0.4
+local function restPick() return P.plan(rest,{},defs,cfg,{}).args[1] end
+check(restPick().option=='revive' and restPick().target==1,'Revive fallen carry')
+cards[1].dead=false
+check(restPick().option=='heal' and restPick().target==2,'Heal single injured card')
+cards[1].hp=0.45
+check(restPick().option=='team','Heal multiple wounded cards')
+rest.run.pendingReward=true
+check(restPick().target==1,'Upgrade living carry before high rated rear helper')
 map={reachable={'a','b'},nodes={a={t='normal',edges={'z'}},b={t='mystery',edges={'z'}},z={t='boss'}}}
 check(P.path(map)=='b',"Prefer question node over a normal battle")
 check(P.shop({coins=100,shop={buys={}},deck={card(1,'Base',0.1)},stage=3},cfg)=='support',"Merchant support first")
