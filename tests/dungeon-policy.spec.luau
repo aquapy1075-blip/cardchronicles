@@ -279,6 +279,23 @@ local after=P.team(fox,defs,{},true,nil,1)
 check(after.sup[table.find(after.atk,1)]==2 and after.sup[table.find(after.atk,3)]==1,'Move the HP cost to a healthy reserve')
 fox.team=after
 check(P.sameTeam(after,P.team(fox,defs,{},true,nil,1)),'Retry attachments stay stable')
+local spare={stage=3,coins=41,deck={card(1)},shop={buys={support=2}},current='m',
+    nodes={m={t='shop',edges={'n'}},n={t='normal',edges={'s'}},s={t='shop',edges={'b'}},b={t='boss'}}}
+check(P.shop(spare,cfg,defs)=='buff','41 coins afford a buff and a later heal')
+spare.coins=21
+check(P.shop(spare,cfg,defs)==nil,'Reserve 20 coins for the next merchant')
+spare.current='s'
+check(P.shop(spare,cfg,defs)=='buff','Final merchant releases the reserve')
+spare.coins=35;spare.deck[1].hp=0.38
+check(P.shop(spare,cfg,defs)=='respite','Reserve covers the injured boss opener')
+local hand={offers={6}}
+local emergency={stage=3,deckCap=6,deck={card(1),card(7),card(13),card(8),card(9,'Base',0),card(15,'Base',0)},
+    team={atk={1,2,3,4,0}},pendingHand=hand}
+check(P.pick(hand,emergency,defs,{},false,{atk={5}}).replaceIdx==6,'Fill fifth slot from dead reserve while keeping previous team')
+emergency.draft={remaining=1}
+check(P.pick(hand,emergency,defs,{},false).option==0,'No emergency downgrade on stage transition')
+emergency.draft=nil; emergency.deck[6].border='Gold'
+check(P.pick(hand,emergency,defs,{},false,{atk={5}}).option==0,'Protect upgraded and equipped casualties')
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")

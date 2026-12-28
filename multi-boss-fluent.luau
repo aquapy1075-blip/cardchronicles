@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.15"
+local SCRIPT_VERSION = "1.16"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1603,9 +1603,10 @@ end
 function P.pick(offer, run, defs, opts, support, previous)
     local deck = if support then run.supDeck or {} else run.deck or {}
     local cap = tonumber(if support then run.supDeckCap else run.deckCap) or 10
-    local helpers, attackers = 0, 0
+    local helpers, attackers, alive = 0, 0, 0
     if not support then
         for _, c in ipairs(deck) do
+            if not c.dead and (c.hp or 1) > 0 then alive += 1 end
             if P.rear(c, defs) then helpers += 1 else attackers += 1 end
         end
     end
@@ -1639,12 +1640,19 @@ function P.pick(offer, run, defs, opts, support, previous)
         if not next(protected) and (run.stage or 1) > 1 and run.draft and (run.draft.remaining or 0) > 0 then
             return {offerId = offer.offerId, option = 0}, "Skip: prior formation unavailable"
         end
+        -- A post-fight hand can refill an empty slot. Never use this exception
+        -- for stage drafts, equipped cards, upgraded cards or rear helpers.
+        local depleted = not support and (run.stage or 1) >= 3 and alive < 5
+            and run.pendingHand == offer and not (run.draft and (run.draft.remaining or 0) > 0)
         local replace, lowest
         for i, c in ipairs(deck) do
             if protected[i] then continue end
             local swapHelper = P.rear(c, defs) and P.rear(bestCard, defs)
             if support or (P.border(c) == 0 and (not P.rear(c, defs) or swapHelper)) then
                 local score = P.score(c, defs, opts)
+                if depleted and not P.rear(c, defs) and (c.dead or (c.hp or 1) <= 0) then
+                    score = -1 + math.clamp(score, 0, 999) / 1000
+                end
                 if not lowest or score < lowest then replace, lowest = i, score end
             end
         end
@@ -1776,7 +1784,33 @@ function P.shop(run, config, defs)
         if stage >= 3 and hurt > 0 then return "respite" end
     end
     if #(run.supDeck or {}) < 5 and can("support", 2) then return "support" end
-    if can("buff", config.BUFF_BUY_CAP or 8) then return "buff" end
+    if can("buff", config.BUFF_BUY_CAP or 8) then
+        -- Keep one heal for a later merchant instead of spending the last
+        -- coins on a buff. The current shop and spent shops do not count.
+        if stage >= 3 and can("respite") then
+            local function price(item)
+                return tonumber(if type(item) == "table" then item.cost or item.price else item)
+            end
+            if coins - price(config.SHOP_ITEMS.buff) < price(config.SHOP_ITEMS.respite) then
+                local visited = {}
+                local function futureShop(id)
+                    local node = (run.nodes or {})[id]
+                    if not node or visited[id] or node.t == "boss" or node.t == "elite" then return false end
+                    visited[id] = true
+                    if id ~= run.current and node.t == "shop" and not node.used then return true end
+                    for _, child in ipairs(node.edges or {}) do
+                        if futureShop(child) then return true end
+                    end
+                    return false
+                end
+                if run.current and futureShop(run.current) then return nil end
+                for _, id in ipairs(run.reachable or {}) do
+                    if futureShop(id) then return nil end
+                end
+            end
+        end
+        return "buff"
+    end
     return nil
 end
 function P.plan(state, opts, defs, config, memory)
