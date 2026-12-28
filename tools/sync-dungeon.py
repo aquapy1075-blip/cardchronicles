@@ -5,17 +5,17 @@ import sys
 root = Path(__file__).resolve().parents[1]
 target = root / 'multi-boss-fluent.luau'
 text = target.read_text(encoding='utf-8')
-for name in ['POLICY', 'RUNTIME']:
-    start = f'-- BEGIN DUNGEON {name}\n'
-    end = f'-- END DUNGEON {name}'
-    source = (root / f'dungeon-{name.lower()}.luau').read_text(encoding='utf-8').rstrip() + '\n'
+for name in ['DUNGEON POLICY', 'DUNGEON RUNTIME', 'POTENTIAL']:
+    start = f'-- BEGIN {name}\n'
+    end = f'-- END {name}'
+    source = (root / (name.lower().replace(' ', '-') + '.luau')).read_text(encoding='utf-8').rstrip() + '\n'
     before, rest = text.split(start, 1)
     old, after = rest.split(end, 1)
     if '--check' in sys.argv:
-        assert old == source, f'Embedded dungeon {name.lower()} is out of date'
+        assert old == source, f'Embedded {name.lower()} is out of date'
     else:
         text = before + start + source + end + after
 if '--check' in sys.argv:
-    print('PASS: embedded dungeon policy and runtime match sources')
+    print('PASS: embedded dungeon and potential modules match sources')
 else:
     target.write_text(text, encoding='utf-8')
