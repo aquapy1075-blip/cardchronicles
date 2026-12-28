@@ -223,7 +223,7 @@ check(P.pick(protect.draft,protect,defs,{},false,previous).replaceIdx==3,"Boss r
 check(P.pick(protect.draft,protect,defs,{},false).option==0,"Skip when boss reset hides old formation on reload")
 check(P.pick({offers={4}},protect,defs,{},true,previous).option==0,"Never replace attached supports")
 local paired=P.team(protect,defs,{},true,previous)
-check(paired.sup[table.find(paired.atk,2)]==1 and paired.sup[table.find(paired.atk,1)]==2,"Support stays with attacker after reordering")
+check(paired.sup[table.find(paired.atk,2)] == 2 and paired.sup[table.find(paired.atk,1)] == 1,"Witch moves to Noir after a stage reset")
 local late=base()
 late.run={stage=3,deck={card(13,'Chronicle',0.27),card(7,'Gold'),card(17),card(6),card(8),fallen},
     supDeck={card(4),card(5)},pendingReward=true,reviveLeft=1,respiteLeft=1}
@@ -239,7 +239,7 @@ late.run.deck[4].dead=false; late.run.deck[1].hp=0.8; late.run.pendingReward=nil
 late.run.team={atk={1,2,3,4,5},sup={[1]=2,[3]=1}}
 late.run.nodes={e={t='elite',edges={'b'}},b={t='boss'}};late.run.reachable={'e'}
 local first=P.team(late.run,defs,opt,true)
-check(first.atk[1]==1 and first.sup[1]==2,'Do not break active pairings on entering stage three')
+check(first.atk[1]==1 and first.sup[1]==1,'Witch protects the carry before the first loss')
 late.run.team=first
 local retry={lossStage=3,lossStreak=1}
 local change=P.plan(late,opt,defs,cfg,retry)
@@ -335,6 +335,14 @@ for _,boss in ipairs({false,true}) do
         check(P.team(squad,defs,opts,boss,nil,attempt).atk[1]==6,"Hamon leads on first attempt and retries")
     end
 end
+squad.supDeck={card(5,"Chronicle"),card(4)}
+squad.team={atk={6,1},sup={2,1}}
+local opening=P.team(squad,defs,opts,false)
+check(opening.atk[1]==6 and opening.sup[table.find(opening.atk,1)]==2,"Witch follows Noir, not the retreat opener")
+check(P.sameTeam(opening,P.team(squad,defs,opts,false,opening)),"Witch assignment stays stable")
+local one={deck={card(13)},supDeck=squad.supDeck}
+check(P.team(one,defs,opts,true).sup[1]==2,"Witch outranks a higher-border support")
+check(P.pick({offers={5,4},borders={"Chronicle","Base"}},{supDeck={}},defs,opts,true).option==2,"Draft first Witch")
 hamon.dead=true
 check(not table.find(P.team(squad,defs,opts,true).atk,6),"Never field dead Hamon")
 print('PASS: '..passed..' dungeon policy checks')

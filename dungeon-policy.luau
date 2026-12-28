@@ -280,7 +280,16 @@ function P.team(run, defs, opts, boss, previous, losses)
     for i, c in ipairs(run.supDeck or {}) do
         if c.dead ~= true then table.insert(supports, {i = i, score = P.score(c, defs, opts)}) end
     end
+    -- Reserve the best Witch even when a higher-border support would displace it.
     table.sort(supports, best)
+    local witch
+    for i, support in ipairs(supports) do
+        if P.definition(run.supDeck[support.i], defs).name == "Witch of Envy" then
+            witch = support.i
+            table.insert(supports, 1, table.remove(supports, i))
+            break
+        end
+    end
     local targets = table.clone(chosen)
     table.sort(targets, function(a, b)
         local ar, br = P.rear(a.c, defs), P.rear(b.c, defs)
@@ -317,16 +326,17 @@ function P.team(run, defs, opts, boss, previous, losses)
             nextSupport += 1
         end
     end
-    -- A stage transition alone never breaks a pairing. After losing, redirect
-    -- Witch's on-entry protection from a reserve to the best live attacker.
-    if retries > 0 and targets[1] and not P.rear(targets[1].c, defs) then
-        local carry = table.find(payload.atk, targets[1].i)
+    -- Move Witch with the live carry, swapping only the affected pair.
+    local carry = targets[1] and not P.rear(targets[1].c, defs) and table.find(payload.atk, targets[1].i)
+    if carry and witch and payload.sup[carry] ~= witch then
         for slot, idx in pairs(payload.sup) do
-            if P.definition(run.supDeck[idx], defs).name == "Witch of Envy" then
-                payload.sup[carry], payload.sup[slot] = idx, payload.sup[carry]
+            if idx == witch then
+                payload.sup[carry], payload.sup[slot] = witch, payload.sup[carry]
                 break
             end
         end
+    end
+    if retries > 0 and carry then
         -- Spirit Fox costs 20% max HP on entry. On retries, let a healthy
         -- attacker pay instead of an injured carry when we have another support.
         local attached = payload.sup[carry]
@@ -370,6 +380,12 @@ function P.pick(offer, run, defs, opts, support, previous)
     end
     local needRear = not support and attackers > 0 and helpers < (opts.rearSlots or 1)
     local needCarry = not support and attackers == 0
+    local needWitch = support
+    if support then
+        for _, c in ipairs(deck) do
+            if P.definition(c,defs).name == "Witch of Envy" and not c.dead then needWitch=false; break end
+        end
+    end
     local neededIdx, neededScore, neededCard
     local bestIdx, bestScore, bestCard
     for i, raw in ipairs(offer.offers or {}) do
@@ -378,7 +394,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         card.border = card.border or (offer.borders or {})[i] or (if support then "Abyssal" else "Base")
         local score = P.score(card, defs, opts, deck)
         if not bestScore or score > bestScore then bestIdx, bestScore, bestCard = i, score, card end
-        if ((needRear and P.rear(card, defs)) or (needCarry and not P.rear(card, defs)))
+        if ((needWitch and P.definition(card,defs).name=="Witch of Envy") or (needRear and P.rear(card, defs)) or (needCarry and not P.rear(card, defs)))
             and (not neededScore or score > neededScore) then neededIdx, neededScore, neededCard = i, score, card end
     end
     if neededIdx then bestIdx, bestScore, bestCard = neededIdx, neededScore, neededCard end
@@ -420,7 +436,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         end
         payload.replaceIdx = replace
     end
-    return payload, (if neededIdx then if needRear then "Fill rear helper slot: " else "Fill carry slot: " else "Pick ")
+    return payload, (if neededIdx then if needWitch then "Pick carry support: " elseif needRear then "Fill rear helper slot: " else "Fill carry slot: " else "Pick ")
         .. tostring(P.definition(bestCard, defs).name or bestCard.id)
         .. " | ability / border / team role"
 end
