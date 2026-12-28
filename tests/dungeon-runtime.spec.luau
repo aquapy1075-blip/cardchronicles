@@ -13,7 +13,7 @@ local function encode(v)
     local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
     return '{'..table.concat(parts,';')..'}'
 end
-local function fixture(settings, saved)
+local function fixture(settings, saved, stored)
     local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
     local ui, buttons = {}, {}
     local function option(id, spec)
@@ -119,12 +119,12 @@ local function fixture(settings, saved)
         WorldTeleportRequest={Fire=function(_,key)check(key=='Dungeons','Native dungeon destination')end}}
     local env=setmetatable({
         game={PlaceVersion=1,PlaceId=1,GetService=function()return {JSONEncode=function(_,v)return encode(v)end,
-            JSONDecode=function()return saved end,GenerateGUID=function()return 'battle'..now end}end},
+            JSONDecode=function(_,text) if text=="stats" then return clone(stored) end return saved end,GenerateGUID=function()return 'battle'..now end}end},
         require=function(x)return x end,os={clock=function()return now end},
         workspace={GetServerTimeNow=function()return now end},setthreadidentity=function()end,warn=function()end,
         task={spawn=function(fn)co=coroutine.create(fn)end,wait=function()coroutine.yield()end},
-        writefile=function(path,text)files[path]=text end,readfile=function()return ''end,
-        isfile=function()return saved~=nil end,isfolder=function()return true end,makefolder=function()end,
+        writefile=function(path,text)files[path]=text end,readfile=function(path)return if path:find("dungeon%-runs") then "stats" else "" end,
+        isfile=function(path) return if path:find("dungeon%-runs") then stored~=nil else saved~=nil end,isfolder=function()return true end,makefolder=function()end,
     },{__index=getfenv()})
     setfenv(initialize,env)
     local cleanup={}
@@ -159,6 +159,7 @@ for _=1,130 do
 end
 local completed,_,levels,supported=f.results()
 check(completed==1,'Simulated three-stage run finishes')
+check(f.runtime.status().runStats.wins==1,'Daily clear counts')
 check(levels[1]==4 and levels[2]==3,'Confirmed boss loss lowers next attempt by one level')
 check(supported,'Rebuild attaches actual support indices')
 check(f.runtime.status().recordedBattles>=7,'Battle results recorded from authoritative state')
@@ -195,6 +196,7 @@ for _,target in ipairs({4,5}) do
     end
     local _,ended=endless.results()
     check(ended==1 and endless.server.run.stage==target,'Endless ends on entering stage '..target)
+    check(endless.runtime.status().runStats.wins==1,'One win for Endless including later stages')
     check(#endless.server.run.bossResults==target-1,'Never fights the selected end-stage boss')
     endless.stop()
 end
@@ -213,6 +215,23 @@ for _=1,60 do
 end
 check(not uncertain.runtime.status().note:find('previous action',1,true),'Lost response reconciles changed authoritative state')
 uncertain.stop()
+local rolling=fixture({manual=true,record=false},nil,{schema=1,results=table.create(20,"W"),
+    counted={stage=4,map="MagicalLeyline",terminal=false}})
+local function snapshot(stage,lives,reason)
+    rolling.server.run={stage=stage,lives=lives,concluded=reason~=nil,endReason=reason,deck={},supDeck={},team={},nodes={}}
+    rolling.step(2)
+end
+snapshot(4,3,nil)
+snapshot(5,0,"lost")
+check(rolling.runtime.status().runStats.losses==0 and not rolling.files["CardChronicles/MultiBoss/123/dungeon-runs.json"],"Reloaded clear cannot count twice")
+snapshot(1,3,nil)
+snapshot(2,0,"abandoned")
+check(rolling.runtime.status().runStats.losses==0,"Early abandon ignored")
+snapshot(3,0,"lost")
+local stats=rolling.runtime.status().runStats
+check(stats.total==20 and stats.wins==19 and stats.losses==1 and stats.rate==95,"Only last 20 results count")
+check(rolling.files["CardChronicles/MultiBoss/123/dungeon-runs.json"]~=nil,"Separate stats file")
+rolling.stop()
 local m=fixture({manual=true,record=false,endAt='1'})
 m.step()
 local r={stage=1,lives=3,wins=0,deck={},supDeck={},team={},nodes={b={t='boss'}},

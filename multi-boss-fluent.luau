@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.23"
+local SCRIPT_VERSION = "1.24"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2547,7 +2547,62 @@ return function(ctx)
     local lastFingerprint, repeats, uncertain = nil, 0, nil
     local travelled, lastRender, lastRendered = false, -100, nil
     local options = {}
-    local summary, historySummary
+    local summary, historySummary, runSummary
+    local statsPath = folder .. "/dungeon-runs.json"
+    local stats = {schema=1, results={}}
+    local statsError, statsDirty, retrySave
+    local function flushStats()
+        if not statsDirty or (retrySave and os.clock()<retrySave) then return end
+        local ok = pcall(function()
+            for _,dir in ipairs({"CardChronicles","CardChronicles/MultiBoss",folder}) do
+                if not isfolder(dir) then makefolder(dir) end
+            end
+            writefile(statsPath,http:JSONEncode(stats))
+        end)
+        statsDirty = not ok
+        retrySave = if ok then nil else os.clock()+10
+    end
+    if type(isfile)=="function" and type(readfile)=="function" then
+        local ok, loaded = pcall(function()
+            if not isfile(statsPath) then return nil end
+            local data=http:JSONDecode(readfile(statsPath))
+            assert(data.schema==1 and type(data.results)=="table")
+            for _,v in ipairs(data.results) do assert(v=="W" or v=="L") end
+            return data
+        end)
+        if ok and loaded then
+            stats=loaded
+            while #stats.results>20 do table.remove(stats.results,1); statsDirty=true end
+        elseif not ok then statsError="Run stats could not be read. File preserved." end
+    else statsError="Session only: file access unavailable." end
+    local function totals()
+        local wins,n=0,#stats.results
+        for _,v in ipairs(stats.results) do if v=="W" then wins+=1 end end
+        return {wins=wins,losses=n-wins,total=n,rate=if n>0 then 100*wins/n else 0}
+    end
+    local function trackRun(s, entered)
+        local r=s.run
+        local stage=r and tonumber(r.stage)
+        local marker=stats.counted
+        -- Persist the latch across re-execution and repeated end/ack snapshots.
+        if marker and (entered or (not r and s.ready==true)
+            or (stage and (stage<marker.stage or s.dungeonKey~=marker.map
+                or (marker.terminal and not r.concluded and (tonumber(r.lives) or 0)>0)))) then
+            stats.counted=nil
+            statsDirty=true
+        end
+        if stage and not stats.counted then
+            local won=stage>=4 or (stage==3 and r.concluded and r.endReason=="cleared")
+            local lost=r.concluded and r.endReason~="abandoned" and tonumber(r.lives)==0
+            if won or lost then
+                table.insert(stats.results,if won then "W" else "L")
+                if #stats.results>20 then table.remove(stats.results,1) end
+                stats.counted={map=s.dungeonKey,stage=stage,terminal=r.concluded==true}
+                statsDirty=true
+            end
+        end
+        if not statsError then flushStats() end
+    end
     local allow = {DungeonEnter = true, DungeonSlotReroll = true, DungeonDraftPick = true,
         DungeonSetTeam = true, DungeonNodeSelect = true, DungeonRewardPick = true,
         DungeonShopBuy = true, DungeonMysteryAction = true, DungeonRestPick = true,
@@ -2581,6 +2636,11 @@ return function(ctx)
         end
     end
     local function render(force)
+        if not statsError then flushStats() end
+        local t=totals()
+        runSummary:SetDesc(("Wins: %d   |   Losses: %d   |   Win rate: %s\nRuns: %d / 20   •   Clear stage 3 to win.%s"):format(
+            t.wins,t.losses,if t.total>0 then ("%.1f%%"):format(t.rate) else "--",t.total,
+            if statsError then "\n"..statsError elseif statsDirty then "\nSave pending. Retrying..." else ""))
         if not live() or not summary or (not force and os.clock() - lastRender < 1) then return end
         lastRender = os.clock()
         local s, run = state.server or {}, state.server and state.server.run
@@ -2719,6 +2779,7 @@ return function(ctx)
         local s = api.state()
         if not s or s == previous then return end
         local old = previous
+        trackRun(s)
         previous, state.server = s, s
         local r, before = s.run, old and old.run
         if not r then
@@ -2824,6 +2885,7 @@ return function(ctx)
         local token = revision
         local s = pull()
         if not s or not live() or not state.enabled or token ~= revision then return end
+        trackRun(s)
         reconcileBattle(s)
         if state.halted then return end
         if history.active and s.run and not s.run.inFight then
@@ -2903,7 +2965,12 @@ return function(ctx)
         if ok and type(result) == "table" and result.ok ~= false then
             state.actions += 1
             state.note = action.note
-            if type(result.state) == "table" then state.server = result.state end
+            if type(result.state) == "table" then
+                state.server = result.state
+                trackRun(result.state,action.key=="DungeonEnter")
+            elseif action.key=="DungeonEnter" or action.key=="DungeonAckEnd" then
+                trackRun({ready=true},true)
+            end
             if state.settings.record then
                 logDecision(s, action, "auto")
                 if action.key == "DungeonEnter" or action.key == "DungeonAckEnd" or action.key == "DungeonAbandon" then saveHistory() end
@@ -2935,6 +3002,7 @@ return function(ctx)
         return option
     end
     local enable = tab:AddToggle("CCAutoDungeon", {Title = "Auto Dungeon", Default = false})
+    runSummary = tab:AddParagraph({Title="Run results • Last 20", Content="Loading run results"})
     options.enabled = enable
     enable:OnChanged(function(v)
         previous, manualId, manualBattle = nil, nil, nil
@@ -3015,7 +3083,7 @@ return function(ctx)
     end
     function state.status()
         local s, r = state.server or {}, state.server and state.server.run
-        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat,
+        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat, runStats=totals(),
             attempts = s.attempts, endlessNext = s.endlessNext, actions = state.actions,
             stage = r and r.stage, lives = r and r.lives, inFight = r and r.inFight, lastChoice = state.lastChoice,
             manual = state.settings.manual, decisions = #history.decisions, recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
