@@ -105,7 +105,13 @@ return function(ctx)
     local function reconcileBattle(s)
         local b, r = history.active, s.run
         if not b then return end
-        if not r or s.dungeonKey ~= b.dungeon then
+        -- Stage and cumulative wins cannot go backwards within a run.
+        -- Discard a stale pending result before attributing any win or loss.
+        local function regressed(current, prior)
+            return tonumber(current) and tonumber(prior) and tonumber(current) < tonumber(prior)
+        end
+        if not r or s.dungeonKey ~= b.dungeon or regressed(r.stage, b.stage)
+            or regressed(r.wins, b.wins) then
             history.active = nil; saveHistory(); return
         end
         local currentNode = (r.nodes or {})[b.node]

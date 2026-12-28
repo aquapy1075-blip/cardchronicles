@@ -13,7 +13,7 @@ local function encode(v)
     local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
     return '{'..table.concat(parts,';')..'}'
 end
-local function fixture(settings)
+local function fixture(settings, saved)
     local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
     local ui, buttons = {}, {}
     local function option(id, spec)
@@ -119,12 +119,12 @@ local function fixture(settings)
         WorldTeleportRequest={Fire=function(_,key)check(key=='Dungeons','Native dungeon destination')end}}
     local env=setmetatable({
         game={PlaceVersion=1,PlaceId=1,GetService=function()return {JSONEncode=function(_,v)return encode(v)end,
-            JSONDecode=function()return nil end,GenerateGUID=function()return 'battle'..now end}end},
+            JSONDecode=function()return saved end,GenerateGUID=function()return 'battle'..now end}end},
         require=function(x)return x end,os={clock=function()return now end},
         workspace={GetServerTimeNow=function()return now end},setthreadidentity=function()end,warn=function()end,
         task={spawn=function(fn)co=coroutine.create(fn)end,wait=function()coroutine.yield()end},
         writefile=function(path,text)files[path]=text end,readfile=function()return ''end,
-        isfile=function()return false end,isfolder=function()return true end,makefolder=function()end,
+        isfile=function()return saved~=nil end,isfolder=function()return true end,makefolder=function()end,
     },{__index=getfenv()})
     setfenv(initialize,env)
     local cleanup={}
@@ -198,6 +198,13 @@ for _,target in ipairs({4,5}) do
     check(#endless.server.run.bossResults==target-1,'Never fights the selected end-stage boss')
     endless.stop()
 end
+local saved={schema=1,build=1,definitions={},decisions={},seen={},recent={},battles=751,
+    active={dungeon="MagicalLeyline",stage=3,wins=18,lives=1,sawFight=true,startedAt=0,encounter="boss"}}
+local resumed=fixture({enabled=true,travel=false},saved)
+resumed.server.run={stage=1,lives=3,wins=0,inFight=false,nodes={},deck={},supDeck={},team={}}
+resumed.step()
+check(saved.active==nil and saved.battles==751 and not resumed.runtime.status().halted,"Ignore stale boss record after run reset")
+resumed.stop()
 local uncertain=fixture({enabled=true,protect=false,travel=false})
 uncertain.loseNextResponse()
 for _=1,60 do
