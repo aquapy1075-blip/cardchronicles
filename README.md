@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.17**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
+The window subtitle and Settings show version **1.18**. Ping and average FPS refresh once per second in the title bar, with a Status tab fallback if the theme does not expose the subtitle.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
@@ -44,7 +44,7 @@ The export omits the webhook URL and enable switch, personal history, and queues
 - **Settings:** theme, transparency, menu shortcut, and account-specific configs.
 - **Settings → Anti-AFK:** enabled by default, saves per account, and works independently of Auto Boss. Blocks this game's AFK rejoin packet (its GameClient requests rejoin after 18 idle minutes) and sends input every 60 seconds plus on idle. Uses native mouse input while focused and VirtualUser down/up in the background. Status shows input attempts and blocked AFK rejoin requests. Turning it off or unloading restores the packet; shutdowns and other teleports are unaffected. Background Roblox idle prevention still depends on executor VirtualUser support.
 - Settings save automatically after changes, including both weather multi-selects and Auto Boss ON/OFF. Re-executing restores the latest saved state. Config loading applies weather sorting before weather selections and restores Auto Boss last.
-- Default menu shortcut: **Right Ctrl**.
+- Tap or click **CC** on the left to show or hide the menu. Drag it with a finger or mouse to reposition it. The default keyboard shortcut is **Right Ctrl**.
 
 The event fight interval defaults to 0.6 seconds and can be adjusted in Event Bosses. Server cooldowns, unlocks, proximity requirements, and battle slots still apply.
 

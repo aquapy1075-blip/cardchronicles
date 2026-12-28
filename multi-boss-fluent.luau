@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.17"
+local SCRIPT_VERSION = "1.18"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -151,6 +151,84 @@ local function stop()
     if not Fluent.Unloaded then Fluent:Destroy() end
 end
 table.insert(connections, stopEvent.Event:Connect(stop))
+-- Floating menu shortcut stays visible when Fluent hides its root.
+do
+    local inputs = game:GetService("UserInputService")
+    local layer = Instance.new("Frame")
+    layer.Name = "CCShortcutLayer"
+    layer.BackgroundTransparency = 1
+    layer.Size = UDim2.fromScale(1, 1)
+    layer.ZIndex = 100
+    layer.Parent = window.Root.Parent
+    table.insert(cleanupTasks, function() layer:Destroy() end)
+
+    local button = Instance.new("TextButton")
+    button.Name = "CCMenuShortcut"
+    button.Size = UDim2.fromOffset(46, 46)
+    button.AnchorPoint = Vector2.new(0.5, 0.5)
+    button.BackgroundColor3 = Color3.fromRGB(35, 31, 65)
+    button.TextColor3 = Color3.fromRGB(244, 241, 255)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 17
+    button.Text = "CC"
+    button.ZIndex = 101
+    button.Parent = layer
+    Instance.new("UICorner", button).CornerRadius = UDim.new(1, 0)
+    local outline = Instance.new("UIStroke", button)
+    outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    outline.Color = Color3.fromRGB(167, 140, 255)
+    outline.Thickness = 2
+
+    local pointer, start, origin, dragged
+    local relative = Vector2.new(0, 0.4)
+    local function place(point)
+        local size = layer.AbsoluteSize
+        if size.X <= 0 or size.Y <= 0 then return end
+        local margin = Vector2.new(math.min(31, size.X/2), math.min(31, size.Y/2))
+        local pos = point or relative * size
+        local x = math.clamp(pos.X, margin.X, size.X - margin.X)
+        local y = math.clamp(pos.Y, margin.Y, size.Y - margin.Y)
+        if point then relative = Vector2.new(x, y) / size end
+        button.Position = UDim2.fromOffset(x, y)
+    end
+    local function listen(signal, callback)
+        table.insert(connections, signal:Connect(callback))
+    end
+    place()
+    listen(layer:GetPropertyChangedSignal("AbsoluteSize"), function()
+        pointer = nil
+        place()
+    end)
+    listen(inputs.WindowFocusReleased, function() pointer = nil end)
+    listen(button.InputBegan, function(input)
+        local kind = input.UserInputType
+        if pointer or (kind ~= Enum.UserInputType.Touch and kind ~= Enum.UserInputType.MouseButton1) then return end
+        pointer, start, dragged = input, input.Position, false
+        origin = Vector2.new(button.Position.X.Offset, button.Position.Y.Offset)
+    end)
+    local function move(input)
+        local delta = input.Position - start
+        if not dragged and delta.Magnitude < 8 then return end
+        dragged = true
+        place(origin + Vector2.new(delta.X, delta.Y))
+    end
+    listen(inputs.InputChanged, function(input)
+        if not pointer then return end
+        if pointer.UserInputType == Enum.UserInputType.Touch then
+            if input == pointer then move(input) end
+        elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+            move(input)
+        end
+    end)
+    listen(inputs.InputEnded, function(input)
+        if not pointer or (input ~= pointer and not (pointer.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseButton1)) then return end
+        pointer = nil
+        if input.UserInputState == Enum.UserInputState.Cancel or not alive or Fluent.Unloaded then return end
+        move(input)
+        if not dragged then window:Minimize() end
+    end)
+end
 do
     local prefix = "Multi Boss | v" .. SCRIPT_VERSION
     local bar = window.TitleBar and window.TitleBar.Frame
@@ -3709,5 +3787,5 @@ task.spawn(function()
     end
 end)
 window:SelectTab(1)
-Fluent:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Auto Dungeon is in the Dungeon tab. Right Ctrl toggles the menu.", Duration = 6})
+Fluent:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Tap CC to toggle the menu. Drag to move it. Keyboard: Right Ctrl.", Duration = 6})
 
