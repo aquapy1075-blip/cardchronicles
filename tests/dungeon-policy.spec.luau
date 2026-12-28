@@ -303,4 +303,29 @@ for i=1,70 do P.recordBattleResult(h,{key=tostring(i)},true) end
 check(#h.recent==50,"Bound battle history")
 P.recordBattleResult(h,{key='endless',version='test',endless=true,stage=3,stageAfter=4},true)
 check(h.recent[50].endless and h.recent[50].version=='test' and h.recent[50].stageAfter==4,'Keep mode, version and actual stage transition')
+local cautious={stage=2,lives=2,deck={card(13),card(9),card(1),card(6),card(7)},
+    reachable={'n','e'},nodes={n={t='normal',edges={'b'}},e={t='elite',edges={'b'}},b={t='boss'}}}
+check(P.path(cautious,defs,{nodeLosses={['2:n']=1}})=='n','A weak team avoids elites even after a normal loss')
+cautious.lives=3
+check(P.path(cautious,defs)=='e','Farm elite with a healthy team')
+cautious.deck[4].hp=0.55
+check(P.path(cautious,defs)=='n','One fragile attacker can disqualify an elite')
+cautious.stage=3;cautious.coins=40;cautious.supDeck=table.create(5,card(4))
+cautious.nodes.e={t='shop',edges={'n'}}
+check(P.path(cautious,defs)=='e','Seek funded mid-stage shops even at full support capacity')
+cautious.nodes.r={t='rest',edges={'n'}}
+cautious.reachable={'r','e'}
+check(P.path(cautious,defs)=='r','Campfire beats an isolated shop')
+cautious.deck[1]=card(13,'Chronicle',0.79)
+cautious.pendingReward=true;cautious.respiteLeft=1;cautious.reviveLeft=1
+local protect=P.plan({ready=true,enabled=true,run=cautious},opt,defs,cfg,{})
+check(protect.args[1].option=='respite' and protect.args[1].target==1,'Protect Noir before critical HP')
+for _,name in ipairs({'Apprentice Mage','Sung Sung Sung Jin Woo','Another scout'}) do
+    local scout={name=name,id=87654,hp=1,abilityDesc='On entry, move to the end of the deck and negate off-field damage to any ally.'}
+    local squad={stage=3,deck={card(13,'Chronicle'),card(9),card(7),card(1),card(3),scout},supDeck={card(4)}}
+    for _,boss in ipairs({true,false}) do
+        local team=P.team(squad,defs,opts,boss,nil,1)
+        check(team.atk[1]==6 and table.find(team.atk,1)~=nil,'Entry retreat leads without dropping carry')
+    end
+end
 print('PASS: '..passed..' dungeon policy checks')

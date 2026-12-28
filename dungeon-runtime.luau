@@ -135,8 +135,6 @@ return function(ctx)
     local function halt(note)
         state.note = note
         state.halted = true
-        -- Keep the toggle on and hold the combat lease until the user acknowledges the pause.
-        -- Releasing it here could let Auto Boss interfere with a partially completed dungeon action.
     end
     local function pull()
         local ok, s = pcall(function() return packets.DungeonGetState:Fire() end)
@@ -364,7 +362,6 @@ return function(ctx)
         reconcileBattle(s)
         if state.halted then return end
         if history.active and s.run and not s.run.inFight then
-            state.ownsCombat = true
             state.note = "Waiting for authoritative battle result"
             return
         end
@@ -375,14 +372,12 @@ return function(ctx)
         local action, note = P.plan(s, opts, defs, config, memory)
         if not action then
             state.note = note
-            state.ownsCombat = s.run ~= nil and not s.run.concluded
             return
         end
-        state.ownsCombat = true
-        if ctx.bossPending() then state.note = "Waiting for current Auto Boss battle to finish"; return end
-        ctx.cancelWalk()
-        if not ctx.canStartFight() and not (s.run and s.run.concluded) then
-            state.note = "Waiting for an available battle slot"; return
+        -- Only world movement conflicts with a pending boss. Dungeon actions use their own API.
+        if state.settings.travel and not travelled and ctx.bossPending() then
+            state.note = "Waiting for Auto Boss before travelling to Dungeons"
+            return
         end
         local fp = fingerprint(s, action)
         if uncertain then
@@ -392,6 +387,7 @@ return function(ctx)
         if fp == lastFingerprint then repeats += 1 else lastFingerprint, repeats = fp, 0 end
         if repeats >= 3 then halt("No server progress: " .. action.key .. ". Check the run, then toggle off/on."); return end
         if state.settings.travel and not travelled then
+            ctx.cancelWalk()
             packets.WorldTeleportRequest:Fire("Dungeons")
             travelled, nextAt, state.note = true, os.clock() + 2, "Teleporting to Dungeons"
             return

@@ -13,7 +13,7 @@ local function encode(v)
     local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
     return '{'..table.concat(parts,';')..'}'
 end
-local function fixture(settings, saved, stored)
+local function fixture(settings, saved, stored, busy)
     local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
     local ui, buttons = {}, {}
     local function option(id, spec)
@@ -131,8 +131,8 @@ local function fixture(settings, saved, stored)
     local runtime=initialize({version='test',policy=policy,tab=tab,packets=packets,
         shared={DungeonConfig=cfg,CardData={CardsById=defs}},player={UserId=123},
         modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true end}},
-        cleanup=cleanup,alive=function()return running end,bossPending=function()return false end,
-        cancelWalk=function()end,canStartFight=function()return true end})
+        cleanup=cleanup,alive=function()return running end,bossPending=function()return busy end,
+        cancelWalk=function()assert(not busy)end,canStartFight=function()return not busy end})
     if settings then runtime.configure(settings) end
     local f={runtime=runtime,server=server,calls=calls,buttons=buttons,files=files,ui=ui}
     function f.step(n)
@@ -146,6 +146,10 @@ local function fixture(settings, saved, stored)
     function f.loseNextResponse()loseResponse=true end
     return f
 end
+local parallel=fixture({enabled=true,protect=false,travel=false},nil,nil,true)
+parallel.step(12)
+check(parallel.runtime.status().actions>1 and not parallel.runtime.status().ownsCombat,'Dungeon progresses during Auto Boss')
+parallel.stop()
 local f=fixture({enabled=true,travel=false})
 f.step(5)
 check(#f.calls==0,'Live default protects daily attempts without any mutation')

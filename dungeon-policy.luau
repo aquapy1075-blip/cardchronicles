@@ -45,9 +45,17 @@ function P.definition(card, defs)
     if type(card) ~= "table" then card = {id = card} end
     return defs[tonumber(card.id)] or defs[tostring(card.id)] or card
 end
+local function retreatsOnEntry(card, defs)
+    local d = P.definition(card, defs)
+    if d.name == "Apprentice Mage" or d.name == "Sung Sung Sung Jin Woo" then return true end
+    local entry = norm(d.abilityDesc):match("on entry[^%.]*")
+    return entry and (entry:find("move to the end of the deck",1,true)
+        or entry:find("move to the end of your deck",1,true)) ~= nil
+end
 function P.rear(card, defs)
     local d = P.definition(card, defs)
     if d.type == "Support" or card.kind == "sup" then return false end
+    if retreatsOnEntry(card, defs) then return false end
     if rearRatings[d.name] then return true end
     local desc = norm(d.abilityDesc)
     return desc:find("before every ally turn", 1, true) ~= nil
@@ -165,7 +173,7 @@ function P.fateSlot(run, opts, config)
     return slot, wanted
 end
 function P.team(run, defs, opts, boss, previous, losses)
-    local late = (tonumber(run.stage) or 1) >= 3
+    local late = (tonumber(run.stage) or 1) >= 2
     local retries = if late then (losses or 0) else 0
     local combat, rear, supports = {}, {}, {}
     for i, c in ipairs(run.deck or {}) do
@@ -176,6 +184,11 @@ function P.team(run, defs, opts, boss, previous, losses)
     end
     local function best(a, b) return a.score == b.score and a.i < b.i or a.score > b.score end
     table.sort(combat, best); table.sort(rear, best)
+    -- Reserve one opening slot without inflating the card's upgrade or support score.
+    local scout
+    for _,v in ipairs(combat) do
+        if retreatsOnEntry(v.c,defs) then scout=v; break end
+    end
     local chosen = {}
     local reserve = math.min(opts.rearSlots or 1, #rear, 4)
     -- Two front carries can benefit from three distinct battle-start effects.
@@ -190,6 +203,10 @@ function P.team(run, defs, opts, boss, previous, losses)
         end
     end
     local take = math.min(5 - reserve, #combat)
+    if scout and take >= 2 and table.find(combat,scout)>take then
+        table.remove(combat,table.find(combat,scout))
+        table.insert(combat,take,scout)
+    end
     for i = 1, take do table.insert(chosen, combat[i]) end
     for i = 1, math.min(5 - #chosen, #rear) do table.insert(chosen, rear[i]) end
     -- If there were not enough rear helpers, fill the remaining slots with live attackers.
@@ -240,6 +257,8 @@ function P.team(run, defs, opts, boss, previous, losses)
         table.insert(chosen, 1, second)
         table.insert(chosen, 1, first)
     end
+    local slot = scout and table.find(chosen,scout)
+    if slot then table.insert(chosen,1,table.remove(chosen,slot)) end
     -- Partner Killer assists the unit immediately ahead. Keep support targeting
     -- independent of formation and keep Fairy Queen at the back.
     for slot, v in ipairs(chosen) do
@@ -263,6 +282,7 @@ function P.team(run, defs, opts, boss, previous, losses)
     table.sort(targets, function(a, b)
         local ar, br = P.rear(a.c, defs), P.rear(b.c, defs)
         if ar ~= br then return not ar end
+        if (a == scout) ~= (b == scout) then return b == scout end
         return best(a, b)
     end)
     local payload = {atk = {0, 0, 0, 0, 0}, sup = {}}
@@ -436,7 +456,11 @@ function P.path(run, defs, memory)
     local canStockUp = stage >= 2 and (run.coins or 0) >= 25 and #(run.supDeck or {}) < 5
     if stage == 2 and run.deck then
         local top, alive, health = readiness(run, defs or {})
-        early = alive >= 5 and health >= 0.85 and top[1].hp >= 0.8 and (run.lives or 3) >= 2
+        early = alive >= 5 and health >= 0.90 and top[1].hp >= 0.85 and top[2].hp >= 0.75
+            and (run.lives or 3) >= 3 and not (memory and memory.lossStage == stage and (memory.lossStreak or 0)>0)
+        if early then
+            for i=1,5 do if top[i].hp < 0.6 then early=false; break end end
+        end
     end
     local nodes, memo, visiting = run.nodes or {}, {}, {}
     local function better(a,b)
@@ -459,12 +483,13 @@ function P.path(run, defs, memory)
             if tail then
                 local elite = if n.t == "elite" then (if early then 1 else -1) else 0
                 local fire = if n.t == "rest" and not n.used then 1 else 0
-                local shop = if n.t == "shop" and nodes[nextId].t == "boss" then 1 else 0
+                local shop = if n.t == "shop" and not n.used and nodes[nextId].t == "boss" then 1 else 0
                 -- A reachable mid-stage shop can turn idle coins into supports
                 -- before a hard fight. Keep elite avoidance and campfires first.
-                local stock = if canStockUp and n.t == "shop" and not n.used then 1 else 0
+                local stock = if (canStockUp or (stage >= 3 and (run.coins or 0)>=20)) and n.t == "shop" and not n.used then 1 else 0
+                local recovery = if stage >= 3 then fire*3 + stock*2 elseif seekShop then 2*shop+fire else fire
                 local score = {tail[1] + elite,
-                    tail[2] + (if seekShop then 2 * shop + fire else fire),
+                    tail[2] + recovery,
                     math.max(tail[3], stock), tail[4] + shop,
                     tail[5] + (if run.stage == 1 and n.t == "normal" then 3 elseif n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
                 if better(score, best) then best = score end
@@ -480,7 +505,7 @@ function P.path(run, defs, memory)
         local score = evaluate(id, 0)
         local lost = losses[tostring(stage) .. ":" .. tostring(id)] or 0
         -- One loss on a normal path should not divert a weak team into a late elite.
-        local eliteDelta = if stage >= 3 and bestScore and score then score[1] - bestScore[1] else 0
+        local eliteDelta = if not early and bestScore and score then score[1] - bestScore[1] else 0
         if score and (eliteDelta > 0 or (eliteDelta == 0 and
             (not fewestLosses or lost < fewestLosses or (lost == fewestLosses and better(score, bestScore))))) then
             bestId, bestScore, fewestLosses = id, score, lost
@@ -498,6 +523,7 @@ function P.shop(run, config, defs)
     local stage = run.stage or 1
     if can("respite") then
         local top, alive = readiness(run, defs or {})
+        if stage >= 2 and top[1] and top[1].hp < (if stage>=3 then 0.8 else 0.65) then return "respite" end
         if stage >= 3 then
             for _, c in ipairs(run.deck or {}) do
                 if P.border(c) >= 3 and (c.dead or (c.hp or 1) < 0.6) then return "respite" end
@@ -574,14 +600,20 @@ function P.plan(state, opts, defs, config, memory)
             local ranked, alive = readiness(run, defs)
             local revives = tonumber(run.reviveLeft) or config.REVIVE_REWARD_PER_STAGE or 0
             local lead = ranked[1]
-            if run.stage >= 3 and alive >= 5 and lead and lead.hp > 0 and lead.hp < 0.45
-                and (tonumber(run.respiteLeft) or 0) > 0 then
-                return action("DungeonRewardPick", {{option = "respite", target = lead.index}},
-                    "Heal critical carry: " .. tostring(P.definition(run.deck[lead.index], defs).name))
+            if alive >= 5 and (tonumber(run.respiteLeft) or 0)>0 then
+                for i=1,2 do
+                    local entry=ranked[i]
+                    local threshold = if i==1 then (if run.stage>=3 then 0.85 else 0.75) else 0.60
+                    if entry.hp>0 and entry.hp<threshold and (i==1 or lead.hp>0 or revives==0)
+                        and not P.rear(run.deck[entry.index],defs) then
+                        return action("DungeonRewardPick", {{option="respite",target=entry.index}},
+                            "Protect carry: "..tostring(P.definition(run.deck[entry.index],defs).name))
+                    end
+                end
             end
             if revives > 0 then
                 for rank, entry in ipairs(ranked) do
-                    if run.deck[entry.index].dead and (rank <= 3 or alive < 5) then
+                    if run.deck[entry.index].dead and (rank <= 2 or alive < 5 or (rank == 3 and revives > 1)) then
                         local name = P.definition(run.deck[entry.index], defs).name
                         return action("DungeonRewardPick", {{option = "revive", target = entry.index}}, "Revive " .. tostring(name))
                     end
