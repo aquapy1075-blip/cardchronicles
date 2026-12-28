@@ -45,9 +45,11 @@ function P.definition(card, defs)
     if type(card) ~= "table" then card = {id = card} end
     return defs[tonumber(card.id)] or defs[tostring(card.id)] or card
 end
-local function retreatsOnEntry(card, defs)
+local function retreatOpener(card, defs)
     local d = P.definition(card, defs)
+    if d.name == "Hamon Practitioners" then return true end
     if d.name == "Apprentice Mage" or d.name == "Sung Sung Sung Jin Woo" then return true end
+    if norm(d.abilityDesc):find("first fatal hit, run to the end of the deck",1,true) then return true end
     local entry = norm(d.abilityDesc):match("on entry[^%.]*")
     return entry and (entry:find("move to the end of the deck",1,true)
         or entry:find("move to the end of your deck",1,true)) ~= nil
@@ -55,7 +57,7 @@ end
 function P.rear(card, defs)
     local d = P.definition(card, defs)
     if d.type == "Support" or card.kind == "sup" then return false end
-    if retreatsOnEntry(card, defs) then return false end
+    if retreatOpener(card, defs) then return false end
     if rearRatings[d.name] then return true end
     local desc = norm(d.abilityDesc)
     return desc:find("before every ally turn", 1, true) ~= nil
@@ -187,7 +189,8 @@ function P.team(run, defs, opts, boss, previous, losses)
     -- Reserve one opening slot without inflating the card's upgrade or support score.
     local scout
     for _,v in ipairs(combat) do
-        if retreatsOnEntry(v.c,defs) then scout=v; break end
+        if P.definition(v.c,defs).name=="Hamon Practitioners" then scout=v; break end
+        if not scout and retreatOpener(v.c,defs) then scout=v end
     end
     local chosen = {}
     local reserve = math.min(opts.rearSlots or 1, #rear, 4)

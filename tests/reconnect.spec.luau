@@ -1,0 +1,18 @@
+local create=require("../reconnect")
+local calls=0
+local check=create(function() calls+=1 end)
+check(true,0,"Kicked: lost connection (267)",267)
+check(true,10,"",0)
+assert(calls==0)
+check(true,11,"",277)
+check(true,14,"",277)
+check(true,15,"",277)
+assert(calls==1)
+for i=16,300 do check(true,i,"Lost connection",277) end
+assert(calls==5)
+check(false)
+check(true,301,"Error Code: 279")
+check(false)
+check(true,310,"")
+assert(calls==5)
+print("PASS network reconnect, exclusions, retry cap and cancellation")

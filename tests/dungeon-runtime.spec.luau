@@ -13,7 +13,8 @@ local function encode(v)
     local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
     return '{'..table.concat(parts,';')..'}'
 end
-local function fixture(settings, saved, stored, busy)
+local function fixture(settings, saved, stored, busy, timed)
+    local delay=0
     local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
     local ui, buttons = {}, {}
     local function option(id, spec)
@@ -122,7 +123,7 @@ local function fixture(settings, saved, stored, busy)
             JSONDecode=function(_,text) if text=="stats" then return clone(stored) end return saved end,GenerateGUID=function()return 'battle'..now end}end},
         require=function(x)return x end,os={clock=function()return now end},
         workspace={GetServerTimeNow=function()return now end},setthreadidentity=function()end,warn=function()end,
-        task={spawn=function(fn)co=coroutine.create(fn)end,wait=function()coroutine.yield()end},
+        task={spawn=function(fn)co=coroutine.create(fn)end,wait=function(seconds)delay=seconds;coroutine.yield()end},
         writefile=function(path,text)files[path]=text end,readfile=function(path)return if path:find("dungeon%-runs") then "stats" else "" end,
         isfile=function(path) return if path:find("dungeon%-runs") then stored~=nil else saved~=nil end,isfolder=function()return true end,makefolder=function()end,
     },{__index=getfenv()})
@@ -137,7 +138,7 @@ local function fixture(settings, saved, stored, busy)
     local f={runtime=runtime,server=server,calls=calls,buttons=buttons,files=files,ui=ui}
     function f.step(n)
         for _=1,n or 1 do
-            now+=2
+            now+=if timed then delay else 2
             local ok,err=coroutine.resume(co);assert(ok,err)
         end
     end
@@ -146,6 +147,15 @@ local function fixture(settings, saved, stored, busy)
     function f.loseNextResponse()loseResponse=true end
     return f
 end
+    local fast=fixture({enabled=true,protect=false,travel=false},nil,nil,false,true)
+    fast.step(9)
+    check(fast.runtime.status().actions>=5,"Confirmed draft actions use short delays")
+    for i=1,160 do
+        fast.step()
+        if fast.results()>0 then break end
+    end
+    check(fast.results()==1 and not fast.runtime.status().halted,"Timed scheduler completes a run")
+    fast.stop()
 local parallel=fixture({enabled=true,protect=false,travel=false},nil,nil,true)
 parallel.step(12)
 check(parallel.runtime.status().actions>1 and not parallel.runtime.status().ownsCombat,'Dungeon progresses during Auto Boss')

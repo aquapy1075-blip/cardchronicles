@@ -328,4 +328,13 @@ for _,name in ipairs({'Apprentice Mage','Sung Sung Sung Jin Woo','Another scout'
         check(team.atk[1]==6 and table.find(team.atk,1)~=nil,'Entry retreat leads without dropping carry')
     end
 end
+local hamon={id=98765,name="Hamon Practitioners",hp=1,abilityDesc="Upon first fatal hit, run to the end of the deck. After every ally turn, this card heals itself."}
+local squad={stage=3,deck={card(13,"Chronicle"),card(1),card(3),card(9),card(7),hamon}}
+for _,boss in ipairs({false,true}) do
+    for attempt=0,2 do
+        check(P.team(squad,defs,opts,boss,nil,attempt).atk[1]==6,"Hamon leads on first attempt and retries")
+    end
+end
+hamon.dead=true
+check(not table.find(P.team(squad,defs,opts,true).atk,6),"Never field dead Hamon")
 print('PASS: '..passed..' dungeon policy checks')

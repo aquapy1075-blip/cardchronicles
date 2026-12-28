@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.25"
+local SCRIPT_VERSION = "1.26"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1830,6 +1830,11 @@ menuKey:OnChanged(function()
     setthreadidentity(8)
     bindingLabel:SetDesc("Current key: " .. tostring(menuKey.Value))
 end)
+local reconnectOption = settingsTab:AddToggle("CCAutoReconnect", {
+    Title="Auto Reconnect", Default=false,
+    Description="Retry network disconnects in this exact server only. Reopen the script manually after rejoining."
+})
+local reconnectStatus = settingsTab:AddParagraph({Title="Reconnect status", Content="Off"})
 local antiAfkOption = settingsTab:AddToggle("CCAntiAFK", {
     Title = "Anti-AFK", Description = "Block the game's AFK rejoin and send input every 60 seconds. Works while Auto Boss is off.",
     Default = true
@@ -1897,9 +1902,11 @@ function P.definition(card, defs)
     if type(card) ~= "table" then card = {id = card} end
     return defs[tonumber(card.id)] or defs[tostring(card.id)] or card
 end
-local function retreatsOnEntry(card, defs)
+local function retreatOpener(card, defs)
     local d = P.definition(card, defs)
+    if d.name == "Hamon Practitioners" then return true end
     if d.name == "Apprentice Mage" or d.name == "Sung Sung Sung Jin Woo" then return true end
+    if norm(d.abilityDesc):find("first fatal hit, run to the end of the deck",1,true) then return true end
     local entry = norm(d.abilityDesc):match("on entry[^%.]*")
     return entry and (entry:find("move to the end of the deck",1,true)
         or entry:find("move to the end of your deck",1,true)) ~= nil
@@ -1907,7 +1914,7 @@ end
 function P.rear(card, defs)
     local d = P.definition(card, defs)
     if d.type == "Support" or card.kind == "sup" then return false end
-    if retreatsOnEntry(card, defs) then return false end
+    if retreatOpener(card, defs) then return false end
     if rearRatings[d.name] then return true end
     local desc = norm(d.abilityDesc)
     return desc:find("before every ally turn", 1, true) ~= nil
@@ -2039,7 +2046,8 @@ function P.team(run, defs, opts, boss, previous, losses)
     -- Reserve one opening slot without inflating the card's upgrade or support score.
     local scout
     for _,v in ipairs(combat) do
-        if retreatsOnEntry(v.c,defs) then scout=v; break end
+        if P.definition(v.c,defs).name=="Hamon Practitioners" then scout=v; break end
+        if not scout and retreatOpener(v.c,defs) then scout=v end
     end
     local chosen = {}
     local reserve = math.min(opts.rearSlots or 1, #rear, 4)
@@ -2668,13 +2676,13 @@ return function(ctx)
         end
     end
     local function render(force)
+        if not live() or not summary or (not force and os.clock() - lastRender < 1) then return end
+        lastRender = os.clock()
         if not statsError then flushStats() end
         local t=totals()
         runSummary:SetDesc(("Wins: %d   |   Losses: %d   |   Win rate: %s\nRuns: %d / 20   •   Clear stage 3 to win.%s"):format(
             t.wins,t.losses,if t.total>0 then ("%.1f%%"):format(t.rate) else "--",t.total,
             if statsError then "\n"..statsError elseif statsDirty then "\nSave pending. Retrying..." else ""))
-        if not live() or not summary or (not force and os.clock() - lastRender < 1) then return end
-        lastRender = os.clock()
         local s, run = state.server or {}, state.server and state.server.run
         local text = state.note .. "\nDaily attempts: " .. tostring(s.attempts or "?")
             .. " | Mode: " .. (if run then if run.endless then "Endless" else "Daily" else if s.endlessNext then "Endless next" else "Daily next")
@@ -2702,11 +2710,9 @@ return function(ctx)
         state.note = "Could not read dungeon state; retrying"
         return nil
     end
-    local function optionsFor(s, encounter, level)
+    local function optionsFor(s)
         local opts = table.clone(state.settings)
         opts.dungeon = if s.run then s.dungeonKey or opts.dungeon else opts.dungeon
-        opts.encounter = encounter or "all"
-        if encounter == "boss" then opts.encounter = "boss:" .. tostring(s.run.stage) .. ":" .. tostring(level) end
         return opts
     end
     local function fingerprint(s, action)
@@ -2909,6 +2915,7 @@ return function(ctx)
         if r.concluded and not before.concluded then log("RunEnded", {reason = r.endReason}, s) end
         if changed then saveHistory() end
     end
+    local lastAccepted, acceptedAt
     local function tick()
         if not state.enabled and state.settings.manual then observe(); return end
         if not state.enabled or state.halted or os.clock() < nextAt then return end
@@ -2922,10 +2929,8 @@ return function(ctx)
             state.note = "Waiting for authoritative battle result"
             return
         end
-        local nextNode = s.run and P.path(s.run, defs, memory)
-        local node = nextNode and (s.run.nodes or {})[nextNode]
-        local level = node and node.t == "boss" and P.bossLevel(s.run, state.settings, defs, memory)
-        local opts = optionsFor(s, node and node.t, level)
+        -- P.plan computes the path only when visiting a node.
+        local opts = optionsFor(s)
         local action, note = P.plan(s, opts, defs, config, memory)
         if not action then
             state.note = note
@@ -2937,6 +2942,10 @@ return function(ctx)
             return
         end
         local fp = fingerprint(s, action)
+        if fp == lastAccepted and os.clock()-acceptedAt < 1.2 then
+            nextAt = acceptedAt+1.2
+            return
+        end
         if uncertain then
             if fp == uncertain then halt("Previous action unconfirmed. Check the run, then toggle off/on to reconcile."); return end
             uncertain = nil
@@ -2991,6 +3000,8 @@ return function(ctx)
         nextAt = os.clock() + 1.2
         state.lastChoice = action.note
         if ok and type(result) == "table" and result.ok ~= false then
+            lastAccepted,acceptedAt = fp,os.clock()
+            nextAt = acceptedAt + (if action.key=="DungeonNodeSelect" then 0.55 else 0.25)
             state.actions += 1
             state.note = action.note
             if type(result.state) == "table" then
@@ -3133,7 +3144,11 @@ return function(ctx)
                 warn("[CC Dungeon] " .. tostring(err))
             end
             render(false)
-            task.wait(if state.enabled then 1.2 elseif state.settings.manual then 0.25 else 3)
+            local delay = if state.enabled then 1.2 elseif state.settings.manual then 0.25 else 3
+            if state.enabled and not state.halted and nextAt>os.clock() then
+                delay=math.clamp(nextAt-os.clock(),0.05,1.2)
+            end
+            task.wait(delay)
         end
     end)
     render(true)
@@ -3411,6 +3426,61 @@ do
     local destination = nil
     local hopAttempt = 0
     local visited = {[game.JobId] = true}
+    local monitor = (function()
+-- BEGIN RECONNECT
+-- One retry schedule per network disconnect. Never change the target instance.
+return function(rejoin)
+    local attempts, due = 0, nil
+    return function(enabled, now, message, code)
+        if not enabled then attempts,due=0,nil; return "Off" end
+        local text=tostring(message or ""):lower()
+        local number=tonumber(text:match("%f[%d](%d%d%d)%f[%D]")) or tonumber(code)
+        if text:find("kick",1,true) or text:find("ban",1,true) or text:find("moderation",1,true)
+            or (number and number>=260 and number~=277 and number~=279) then
+            due=nil
+            return "No retry for this disconnect"
+        end
+        if number==277 or number==279 or text:find("lost connection",1,true)
+            or text:find("connection lost",1,true) or text:find("mất kết nối",1,true) then
+            due=due or now+3
+        end
+        if not due then return "Watching for network disconnects" end
+        if attempts>=5 then return "Retry limit reached. Rejoin manually." end
+        if now<due then return "Same server retry in "..math.ceil(due-now).."s" end
+        attempts+=1
+        due=now+math.min(60,12*2^(attempts-1))
+        local ok=pcall(rejoin)
+        return (if ok then "Rejoin requested" else "Rejoin failed").." ("..attempts.."/5)"
+    end
+end
+-- END RECONNECT
+    end)()
+    local guiService=game:GetService("GuiService")
+    local serverId=game.JobId
+    local check=monitor(function()
+        teleport:TeleportToPlaceInstance(game.PlaceId,serverId,player)
+    end)
+    local generation=0
+    reconnectOption:OnChanged(function(on)
+        generation+=1
+        local token=generation
+        check(false)
+        reconnectStatus:SetDesc(if on then "Watching for network disconnects" else "Off")
+        if not on then return end
+        task.spawn(function()
+            while alive and not Kamio.Unloaded and generation==token do
+                task.wait(3)
+                if not alive or Kamio.Unloaded or generation~=token then break end
+                if not busy and serverId~="" then
+                    local ok,msg=pcall(function() return guiService:GetErrorMessage() end)
+                    local codeOK,code=pcall(function() return guiService:GetErrorCode().Value end)
+                    local note=check(true,os.clock(),if ok then msg else "",if codeOK then code else nil)
+                    if not ok and not codeOK then note="Disconnect detection unavailable on this client" end
+                    if alive and not Kamio.Unloaded and token==generation then reconnectStatus:SetDesc(note) end
+                end
+            end
+        end)
+    end)
     local function showHopStatus(text)
         setthreadidentity(8)
         if alive and not Kamio.Unloaded then hopStatus:SetDesc(text) end
