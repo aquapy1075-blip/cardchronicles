@@ -1,7 +1,10 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.20"
-local setthreadidentity = setthreadidentity or function() end
+local SCRIPT_VERSION = "1.21"
+local changeIdentity = setthreadidentity
+local function setthreadidentity(level)
+    if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
+end
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -235,25 +238,31 @@ return function(player, version)
     end
     local pageMethods={}
     pageMethods.__index=pageMethods
+    -- One live scroll surface, including while the other tabs are being built.
+    local surface=scroll(body,xy(0,0),full)
+    local activeRows
     local function refresh()
         local query=search.Text:lower()
         for _,page in ipairs(window.pages) do
             local match=false
             for _,row in ipairs(page.rows) do
-                row.frame.Visible=query=="" or row.index:find(query,1,true)~=nil
+                row.frame.Visible=page.rows==activeRows and (query=="" or row.index:find(query,1,true)~=nil)
                 match=match or row.frame.Visible
             end
-            page.empty.Visible=not match and query~=""
+            page.empty.Visible=page.rows==activeRows and not match
+            page.empty.Text=if query~="" then "No matching controls" else "Waiting for controls to load..."
         end
     end
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
     function window:SelectTab(index)
         local page=self.pages[index]
         if not page then return end
+        activeRows=page.rows
         search.Text=""
+        refresh()
+        surface.CanvasPosition=Vector2.new(0,0)
         title.Text=page.name
         for _,other in ipairs(self.pages) do
-            other.frame.Visible=other==page
             paint(other.link,"BackgroundColor3",if other==page then "selected" else "side")
             paint(other.link,"TextColor3",if other==page then "mint" else "muted")
         end
@@ -263,9 +272,9 @@ return function(player, version)
         local index=#self.pages+1
         local group=({[1]="AUTOMATION",[5]="MONITOR",[7]="ACTIVITIES",[10]="SYSTEM"})[index]
         if group then label(nav,"  "..group,xy(0,0),dim(1,-6,0,22),12,"muted",true) end
-        local page=setmetatable({name=info.Title,rows={},frame=scroll(body,xy(0,0),full)},pageMethods)
+        local page=setmetatable({name=info.Title,rows={},frame=surface},pageMethods)
         self.pages[index]=page
-        page.frame.Visible=index==1
+        if index==1 then activeRows=page.rows end
         page.empty=label(page.frame,"No matching controls",xy(0,0),dim(1,-6,0,42),14,"muted")
         page.empty.Visible=false
         page.link=button(nav,"   "..info.Title,xy(0,0),dim(1,-5,0,36),function() self:SelectTab(index) end,"side")
@@ -275,11 +284,16 @@ return function(player, version)
     function pageMethods:AddSection(name)
         local section=setmetatable({name=name,rows=self.rows,frame=self.frame},pageMethods)
         local header=label(self.frame,"  "..name,xy(0,0),dim(1,-6,0,32),16,"mint",true)
+        header.Visible=self.rows==activeRows
         table.insert(self.rows,{frame=header,index=name:lower()})
         return section
     end
     local function row(page,info)
         local f=box(page.frame,xy(0,0),dim(1,-6,0,0),"dark",9)
+        f.Visible=page.rows==activeRows
+        if f.Visible then
+            for _,p in ipairs(window.pages) do if p.rows==activeRows then p.empty.Visible=false end end
+        end
         f.AutomaticSize=Enum.AutomaticSize.Y
         new("UIPadding",f,{PaddingTop=UDim.new(0,9),PaddingBottom=UDim.new(0,9),
             PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)})
@@ -804,6 +818,8 @@ end)
 -- Preserve explicit Hide/Show choices per slot across new starts and Infinite floors.
 -- Do not infer intent from a missing fullscreen view at FightStart: a fresh manual
 -- combat also has no visible slot yet and must remain free to open with Auto hide OFF.
+do
+local installed, reason = pcall(function()
 local fightStartOp = importModule(RS.Shared.FightOrders).Op.FightStart
 local originalFightDispatch = fightRenderer.dispatch
 local originalFightHide = fightRenderer.Hide
@@ -833,14 +849,23 @@ local quietFightDispatch = function(slot, event, ...)
     end
     return originalFightDispatch(slot, event, ...)
 end
-fightRenderer.Hide = rememberFightHide
-fightRenderer.Show = rememberFightShow
-fightRenderer.dispatch = quietFightDispatch
-table.insert(cleanupTasks, function()
+local function restore()
     if fightRenderer.dispatch == quietFightDispatch then fightRenderer.dispatch = originalFightDispatch end
     if fightRenderer.Hide == rememberFightHide then fightRenderer.Hide = originalFightHide end
     if fightRenderer.Show == rememberFightShow then fightRenderer.Show = originalFightShow end
+end
+local ok, err = pcall(function()
+    fightRenderer.Hide = rememberFightHide
+    fightRenderer.Show = rememberFightShow
+    fightRenderer.dispatch = quietFightDispatch
 end)
+if not ok then pcall(restore) error(err) end
+table.insert(cleanupTasks, restore)
+end)
+if not installed then
+    main:AddParagraph({Title="Battle visibility unavailable",Content=tostring(reason)})
+end
+end
 local function hideVisibleBattles()
     setthreadidentity(8)
     if not autoHideBattle then return end

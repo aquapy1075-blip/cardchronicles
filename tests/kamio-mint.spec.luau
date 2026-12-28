@@ -49,10 +49,16 @@ local menu=find(root,"☰")
 assert(menu.Visible and not w.pages[1].link.Parent.Parent.Visible)
 menu.Activated.fire()
 assert(w.pages[1].link.Parent.Parent.Visible)
+for i,page in ipairs(w.pages) do page:AddParagraph({Title="Row "..i}) end
 for i,page in ipairs(w.pages) do
+    menu.Activated.fire()
     page.link.Activated.fire()
-    for j,p in ipairs(w.pages) do assert(p.frame.Visible==(i==j)) end
+    for j,p in ipairs(w.pages) do
+        assert(p.frame==w.pages[1].frame and p.frame.Visible)
+        assert(p.rows[1].frame.Visible==(i==j))
+    end
 end
+w:SelectTab(1)
 for _,size in ipairs({point(320,568),point(740,320),point(1280,720)}) do
     gui.AbsoluteSize=size
     gui.signals.AbsoluteSize.fire()

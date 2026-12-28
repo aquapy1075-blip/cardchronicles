@@ -207,25 +207,31 @@ return function(player, version)
     end
     local pageMethods={}
     pageMethods.__index=pageMethods
+    -- One live scroll surface, including while the other tabs are being built.
+    local surface=scroll(body,xy(0,0),full)
+    local activeRows
     local function refresh()
         local query=search.Text:lower()
         for _,page in ipairs(window.pages) do
             local match=false
             for _,row in ipairs(page.rows) do
-                row.frame.Visible=query=="" or row.index:find(query,1,true)~=nil
+                row.frame.Visible=page.rows==activeRows and (query=="" or row.index:find(query,1,true)~=nil)
                 match=match or row.frame.Visible
             end
-            page.empty.Visible=not match and query~=""
+            page.empty.Visible=page.rows==activeRows and not match
+            page.empty.Text=if query~="" then "No matching controls" else "Waiting for controls to load..."
         end
     end
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
     function window:SelectTab(index)
         local page=self.pages[index]
         if not page then return end
+        activeRows=page.rows
         search.Text=""
+        refresh()
+        surface.CanvasPosition=Vector2.new(0,0)
         title.Text=page.name
         for _,other in ipairs(self.pages) do
-            other.frame.Visible=other==page
             paint(other.link,"BackgroundColor3",if other==page then "selected" else "side")
             paint(other.link,"TextColor3",if other==page then "mint" else "muted")
         end
@@ -235,9 +241,9 @@ return function(player, version)
         local index=#self.pages+1
         local group=({[1]="AUTOMATION",[5]="MONITOR",[7]="ACTIVITIES",[10]="SYSTEM"})[index]
         if group then label(nav,"  "..group,xy(0,0),dim(1,-6,0,22),12,"muted",true) end
-        local page=setmetatable({name=info.Title,rows={},frame=scroll(body,xy(0,0),full)},pageMethods)
+        local page=setmetatable({name=info.Title,rows={},frame=surface},pageMethods)
         self.pages[index]=page
-        page.frame.Visible=index==1
+        if index==1 then activeRows=page.rows end
         page.empty=label(page.frame,"No matching controls",xy(0,0),dim(1,-6,0,42),14,"muted")
         page.empty.Visible=false
         page.link=button(nav,"   "..info.Title,xy(0,0),dim(1,-5,0,36),function() self:SelectTab(index) end,"side")
@@ -247,11 +253,16 @@ return function(player, version)
     function pageMethods:AddSection(name)
         local section=setmetatable({name=name,rows=self.rows,frame=self.frame},pageMethods)
         local header=label(self.frame,"  "..name,xy(0,0),dim(1,-6,0,32),16,"mint",true)
+        header.Visible=self.rows==activeRows
         table.insert(self.rows,{frame=header,index=name:lower()})
         return section
     end
     local function row(page,info)
         local f=box(page.frame,xy(0,0),dim(1,-6,0,0),"dark",9)
+        f.Visible=page.rows==activeRows
+        if f.Visible then
+            for _,p in ipairs(window.pages) do if p.rows==activeRows then p.empty.Visible=false end end
+        end
         f.AutomaticSize=Enum.AutomaticSize.Y
         new("UIPadding",f,{PaddingTop=UDim.new(0,9),PaddingBottom=UDim.new(0,9),
             PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)})
