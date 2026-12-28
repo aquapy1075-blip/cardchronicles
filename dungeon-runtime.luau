@@ -393,7 +393,7 @@ return function(ctx)
             travelled, nextAt, state.note = true, os.clock() + 2, "Teleporting to Dungeons"
             return
         end
-        if not native.IsOpen() and os.clock() - lastOpen > 5 then
+        if not state.settings.hideUI and not native.IsOpen() and os.clock() - lastOpen > 5 then
             native.Open(); lastOpen = os.clock()
             nextAt = os.clock() + 1
             return
@@ -424,7 +424,7 @@ return function(ctx)
             memory.rerolled = false
         elseif action.key == "DungeonSlotReroll" then
             memory.rerolled = true
-        elseif action.key == "DungeonDraftPick" then
+        elseif action.key == "DungeonDraftPick" and not state.settings.hideUI then
             api.enter() -- Advance only the native intro UI, without consuming another run.
         elseif action.key == "DungeonNodeSelect" then
             recordBattle(s, action)
@@ -480,9 +480,10 @@ return function(ctx)
         Description="Hide the map, choices, popups and dungeon fights while Auto Dungeon runs."})
     local function updateVisibility()
         if not ctx.visibility then return end
-        local ok,err=pcall(ctx.visibility, state.enabled and state.settings.hideUI and not state.halted and live())
+        local watching=state.enabled and live()
+        local ok,err=pcall(ctx.visibility, watching and state.settings.hideUI and not state.halted, native, watching)
         if not ok then
-            pcall(ctx.visibility,false)
+            pcall(ctx.visibility,false,native,false)
             state.settings.hideUI=false
             warn("[CC Dungeon UI] "..tostring(err))
         end

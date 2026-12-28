@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.28"
+local SCRIPT_VERSION = "1.29"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2579,72 +2579,23 @@ return P
     end)()
     local visibility = (function()
 -- BEGIN DUNGEON VISIBILITY
--- Keep the native dungeon open for state updates. Never close a battle or modal.
-return function(gui, lighting, offscreen)
-    local held = {}
-    local watching
-    local function release(key)
-        local item = held[key]
-        if not item then return end
-        held[key] = nil
-        item.signal:Disconnect()
-        local obj = item.obj
-        if obj.Parent and obj[item.prop] == item.hidden then obj[item.prop] = item.original end
-    end
-    local function mask(key, obj, prop, hidden)
-        if held[key] and held[key].obj == obj then return end
-        release(key)
-        if not obj then return end
-        local item = {obj=obj, prop=prop, hidden=hidden, original=obj[prop]}
-        held[key] = item
-        item.signal = obj:GetPropertyChangedSignal(prop):Connect(function()
-            if held[key] == item and obj.Parent and obj[prop] ~= hidden then
-                item.original = obj[prop]
-                obj[prop] = hidden
-            end
-        end)
-        obj[prop] = hidden
-    end
-    local function battle(screen)
-        if screen and screen.Name=="FightRendererScreen3" and screen:IsA("ScreenGui") then
-            mask("battle",screen,"Enabled",false)
-        end
-    end
-    return function(hide)
-        if not hide then
-            if watching then watching:Disconnect(); watching=nil end
-            for _,key in ipairs({"battle","panel","dim","blur","tip"}) do release(key) end
-            return
-        end
-        if not watching then
-            watching=gui.ChildAdded:Connect(function(screen)
-                if watching then battle(screen) end
-            end)
-        end
-        battle(gui:FindFirstChild("FightRendererScreen3"))
-        local ui=gui:FindFirstChild("UI")
-        local other=ui and ui:FindFirstChild("OtherUI")
-        local panel=other and other:FindFirstChild("DungeonUI")
-        -- IsOpen may read Visible, so move only the native frame out of view.
-        mask("panel",panel,"Position",offscreen)
-        local alone=panel and panel.Visible and ui.Enabled
-        if alone then
-            for _,frame in ipairs(other:GetChildren()) do
-                if frame~=panel and frame:IsA("GuiObject") and frame.Visible then alone=false; break end
-            end
-        end
-        if alone then
-            local dim=gui:FindFirstChild("InventoryDimGui")
-            mask("dim",dim and dim:FindFirstChild("InventoryDimOverlay"),"Visible",false)
-            mask("blur",lighting:FindFirstChild("ScreenBlur"),"Enabled",false)
-            mask("tip",gui:FindFirstChild("Phase1Tooltip"),"Enabled",false)
-        else
-            release("dim"); release("blur"); release("tip")
+-- Let the game restore its own HUD, focus, blur and input when closing Dungeon.
+-- Closing the menu does not issue a dungeon action or abandon the active run.
+return function(renderer)
+    local hidden = false
+    return function(hide, native, watching)
+        if hide then
+            hidden = true
+            if native.IsOpen() then native.Close() end
+            if renderer.GetFullscreenSlot() == 3 then renderer.Hide(3) end
+        elseif hidden then
+            hidden = false
+            if watching and not native.IsOpen() then native.Open() end
         end
     end
 end
 -- END DUNGEON VISIBILITY
-    end)()(player.PlayerGui, game:GetService("Lighting"), UDim2.fromScale(-4,-4))
+    end)()(fightRenderer)
     local initialize = (function()
 -- BEGIN DUNGEON RUNTIME
 -- Embedded into the standalone script. All server writes use a fixed dungeon-only allowlist.
@@ -3042,7 +2993,7 @@ return function(ctx)
             travelled, nextAt, state.note = true, os.clock() + 2, "Teleporting to Dungeons"
             return
         end
-        if not native.IsOpen() and os.clock() - lastOpen > 5 then
+        if not state.settings.hideUI and not native.IsOpen() and os.clock() - lastOpen > 5 then
             native.Open(); lastOpen = os.clock()
             nextAt = os.clock() + 1
             return
@@ -3073,7 +3024,7 @@ return function(ctx)
             memory.rerolled = false
         elseif action.key == "DungeonSlotReroll" then
             memory.rerolled = true
-        elseif action.key == "DungeonDraftPick" then
+        elseif action.key == "DungeonDraftPick" and not state.settings.hideUI then
             api.enter() -- Advance only the native intro UI, without consuming another run.
         elseif action.key == "DungeonNodeSelect" then
             recordBattle(s, action)
@@ -3129,9 +3080,10 @@ return function(ctx)
         Description="Hide the map, choices, popups and dungeon fights while Auto Dungeon runs."})
     local function updateVisibility()
         if not ctx.visibility then return end
-        local ok,err=pcall(ctx.visibility, state.enabled and state.settings.hideUI and not state.halted and live())
+        local watching=state.enabled and live()
+        local ok,err=pcall(ctx.visibility, watching and state.settings.hideUI and not state.halted, native, watching)
         if not ok then
-            pcall(ctx.visibility,false)
+            pcall(ctx.visibility,false,native,false)
             state.settings.hideUI=false
             warn("[CC Dungeon UI] "..tostring(err))
         end

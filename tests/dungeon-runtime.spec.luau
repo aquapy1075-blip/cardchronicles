@@ -69,7 +69,7 @@ local function fixture(settings, saved, stored, busy, timed)
         end
     end
     local api={state=function()return clone(server)end}
-    function api.enter() end
+    function api.enter() ui.intro=true end
     function api.invoke(key,...)
         local args={...}; table.insert(calls,{key=key,args=clone(args)})
         local r=server.run
@@ -132,7 +132,7 @@ local function fixture(settings, saved, stored, busy, timed)
     local runtime=initialize({version='test',policy=policy,tab=tab,packets=packets,
         visibility=function(hidden) ui.hidden=hidden end,
         shared={DungeonConfig=cfg,CardData={CardsById=defs}},player={UserId=123},
-        modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true end}},
+        modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true;ui.opened=true end}},
         cleanup=cleanup,alive=function()return running end,bossPending=function()return busy end,
         cancelWalk=function()assert(not busy)end,canStartFight=function()return not busy end})
     if settings then runtime.configure(settings) end
@@ -157,6 +157,13 @@ end
     end
     check(fast.results()==1 and not fast.runtime.status().halted,"Timed scheduler completes a run")
     fast.stop()
+local background=fixture({enabled=true,protect=false,travel=false,hideUI=true},nil,nil,false,true)
+for _=1,170 do
+    background.step()
+    if background.results()>0 then break end
+end
+check(background.results()==1 and not background.ui.opened and not background.ui.intro,"Complete hidden run without opening native menu or intro")
+background.stop()
 local visibility=fixture({enabled=false,hideUI=true})
 check(not visibility.ui.hidden,"Manual dungeon stays visible")
 visibility.runtime.configure({enabled=true})

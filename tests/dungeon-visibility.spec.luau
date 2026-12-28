@@ -1,50 +1,26 @@
 local create=require("../dungeon-visibility")
-local function signal()
-    local s={}
-    function s:Connect(fn)
-        self.fn=fn
-        return {Disconnect=function() self.fn=nil end}
-    end
-    return s
-end
-local function add(parent,name,kind)
-    local obj={Parent=parent,Name=name,children={},Enabled=true,Visible=true,ChildAdded=signal(),changed=signal()}
-    function obj:FindFirstChild(k) return self.children[k] end
-    function obj:GetChildren() local t={} for _,v in pairs(self.children) do table.insert(t,v) end return t end
-    function obj:IsA(k) return k==kind end
-    function obj:GetPropertyChangedSignal() return self.changed end
-    if parent then
-        parent.children[name]=obj
-        if parent.ChildAdded.fn then parent.ChildAdded.fn(obj) end
-    end
-    return obj
-end
-local gui,lighting=add(nil,"PlayerGui"),add(nil,"Lighting")
-local other=add(add(gui,"UI"),"OtherUI")
-local panel=add(other,"DungeonUI","GuiObject")
-panel.Position="center"
-local dim=add(add(gui,"InventoryDimGui"),"InventoryDimOverlay")
-local blur=add(lighting,"ScreenBlur")
-local tip=add(gui,"Phase1Tooltip")
-tip.Enabled=false
-local boss=add(gui,"FightRendererScreen1","ScreenGui")
-local infinite=add(gui,"FightRendererScreen2","ScreenGui")
-local hide=create(gui,lighting,"offscreen")
-hide(true)
-assert(panel.Visible and panel.Position=="offscreen" and not dim.Visible and not blur.Enabled)
-local fight=add(gui,"FightRendererScreen3","ScreenGui")
-assert(not fight.Enabled and boss.Enabled and infinite.Enabled)
-panel.Position="resized"
-panel.changed.fn()
-assert(panel.Position=="offscreen")
-local inventory=add(other,"Inventory","GuiObject")
-hide(true)
-assert(dim.Visible and blur.Enabled and inventory.Visible)
-inventory.Visible=false
-hide(true)
-hide(false)
-assert(panel.Position=="resized" and fight.Enabled and dim.Visible and blur.Enabled and not tip.Enabled)
-assert(not gui.ChildAdded.fn and not panel.changed.fn)
-hide(false)
-assert(add(gui,"FightRendererScreen3","ScreenGui").Enabled)
-print("PASS dungeon visibility, new battles, other menus and cleanup")
+local open,hud,slot,closed=true,false,1,0
+local native={
+    IsOpen=function() return open end,
+    Open=function() open,hud=true,false end,
+    Close=function() open,hud=false,true; closed+=1 end,
+}
+local hide=create({
+    GetFullscreenSlot=function() return slot end,
+    Hide=function(id) assert(id==3 and slot==3); slot=nil end,
+})
+hide(true,native,true)
+assert(hud and not open and slot==1)
+slot=2
+hide(true,native,true)
+assert(slot==2 and closed==1)
+native.Open()
+slot=3
+hide(true,native,true)
+assert(slot==nil and hud and closed==2)
+hide(false,native,true)
+assert(open)
+hide(true,native,true)
+hide(false,native,false)
+assert(hud and not open)
+print("PASS native dungeon close, HUD recovery, slot isolation and unload")
