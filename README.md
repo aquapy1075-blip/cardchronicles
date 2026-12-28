@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-The window subtitle and Settings show version **1.14**.
+The window subtitle and Settings show version **1.15**.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 

@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Fluent | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.14"
+local SCRIPT_VERSION = "1.15"
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -1569,6 +1569,25 @@ function P.team(run, defs, opts, boss, previous, losses)
                 break
             end
         end
+        -- Spirit Fox costs 20% max HP on entry. On retries, let a healthy
+        -- attacker pay instead of an injured carry when we have another support.
+        local attached = payload.sup[carry]
+        if attached and (targets[1].c.hp or 1) < 0.75
+            and P.definition(run.supDeck[attached], defs).name == "Spirit Fox" then
+            local donor, recipient
+            for i = 2, #targets do
+                local target = targets[i]
+                local slot = table.find(payload.atk, target.i)
+                local idx = payload.sup[slot]
+                if idx and not donor and P.definition(run.supDeck[idx], defs).name ~= "Spirit Fox" then donor = slot end
+                if not recipient and (target.c.hp or 1) >= 0.9 and not P.rear(target.c, defs) then recipient = slot end
+            end
+            if recipient and donor then
+                payload.sup[carry] = payload.sup[donor]
+                payload.sup[donor] = payload.sup[recipient]
+                payload.sup[recipient] = attached
+            end
+        end
     end
     return payload
 end
@@ -1671,6 +1690,7 @@ function P.path(run, defs, memory)
     local stage = tonumber(run.stage) or 1
     local early = stage <= 2
     local seekShop = stage == 2 and (run.coins or 0) >= 20
+    local canStockUp = stage >= 2 and (run.coins or 0) >= 25 and #(run.supDeck or {}) < 5
     if stage == 2 and run.deck then
         local top, alive, health = readiness(run, defs or {})
         early = alive >= 5 and health >= 0.85 and top[1].hp >= 0.8 and (run.lives or 3) >= 2
@@ -1688,7 +1708,7 @@ function P.path(run, defs, memory)
         if memo[id] then return memo[id] end
         local n = nodes[id]
         if not n or visiting[id] or depth > 30 then return nil end
-        if n.t == "boss" then return {0,0,0,0} end
+        if n.t == "boss" then return {0,0,0,0,0} end
         visiting[id] = true
         local best
         for _, nextId in ipairs(n.edges or {}) do
@@ -1697,9 +1717,13 @@ function P.path(run, defs, memory)
                 local elite = if n.t == "elite" then (if early then 1 else -1) else 0
                 local fire = if n.t == "rest" and not n.used then 1 else 0
                 local shop = if n.t == "shop" and nodes[nextId].t == "boss" then 1 else 0
+                -- A reachable mid-stage shop can turn idle coins into supports
+                -- before a hard fight. Keep elite avoidance and campfires first.
+                local stock = if canStockUp and n.t == "shop" and not n.used then 1 else 0
                 local score = {tail[1] + elite,
-                    tail[2] + (if seekShop then 2 * shop + fire else fire), tail[3] + shop,
-                    tail[4] + (if run.stage == 1 and n.t == "normal" then 3 elseif n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
+                    tail[2] + (if seekShop then 2 * shop + fire else fire),
+                    math.max(tail[3], stock), tail[4] + shop,
+                    tail[5] + (if run.stage == 1 and n.t == "normal" then 3 elseif n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
                 if better(score, best) then best = score end
             end
         end

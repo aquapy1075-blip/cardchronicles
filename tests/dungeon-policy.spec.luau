@@ -261,6 +261,24 @@ route.stage=3; route.nodes.n.t='normal'
 check(P.path(route,defs,{nodeLosses={['3:n']=1}})=='n','A late normal loss does not force an elite detour')
 route.reachable={'n','e'}
 check(P.path(route,defs,{nodeLosses={['3:n']=1}})=='n','Avoid elite independent of branch order')
+local stock={stage=3,coins=230,supDeck={card(4),card(5)},reachable={'q','m'},nodes={
+    q={t='mystery',edges={'n'}},m={t='shop',edges={'n'}},n={t='normal',edges={'b'}},b={t='boss'}}}
+check(P.path(stock)=='m','Stock up before a fight with two supports and spare coins')
+stock.coins=19
+check(P.path(stock)=='q','No merchant detour without funds')
+stock.coins=230;stock.nodes.q.t='rest'
+check(P.path(stock)=='q','Late recovery precedes merchant')
+stock.nodes.q.t='mystery';stock.nodes.m.edges={'e'};stock.nodes.e={t='elite',edges={'b'}}
+check(P.path(stock)=='q','A merchant cannot justify an extra late elite')
+defs[22]={name='Spirit Fox',type='Support'}
+local fox={stage=3,deck={card(15,'Chronicle',0.61),card(7,'Abyssal',0.50),card(6)},
+    supDeck={card(22),card(5)},team={atk={1,2,3,0,0},sup={1,2}}}
+local before=P.team(fox,defs,{},true)
+check(before.sup[table.find(before.atk,1)]==1,'No automatic support change before first loss')
+local after=P.team(fox,defs,{},true,nil,1)
+check(after.sup[table.find(after.atk,1)]==2 and after.sup[table.find(after.atk,3)]==1,'Move the HP cost to a healthy reserve')
+fox.team=after
+check(P.sameTeam(after,P.team(fox,defs,{},true,nil,1)),'Retry attachments stay stable')
 local h={seen={},recent={},battles=0}
 check(P.recordBattleResult(h,{key='one'},false),"Record confirmed loss")
 check(not P.recordBattleResult(h,{key='one'},false) and h.battles==1,"Do not double-count same result")
