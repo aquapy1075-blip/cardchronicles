@@ -1,11 +1,11 @@
-"""Keep the standalone executor script's dungeon policy equal to its testable source."""
+"""Keep the standalone script's embedded modules equal to their testable sources."""
 from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parents[1]
 target = root / 'multi-boss-fluent.luau'
 text = target.read_text(encoding='utf-8')
-for name in ['EVENT CYCLE', 'RECONNECT', 'KAMIO MINT', 'DUNGEON POLICY', 'DUNGEON VISIBILITY', 'DUNGEON RUNTIME', 'CONFIG TRANSFER', 'INFINITE END']:
+for name in ['EVENT CYCLE', 'GIFT PICKUP', 'RECONNECT', 'KAMIO MINT', 'DUNGEON POLICY', 'DUNGEON VISIBILITY', 'DUNGEON RUNTIME', 'CONFIG TRANSFER', 'INFINITE END']:
     start = f'-- BEGIN {name}\n'
     end = f'-- END {name}'
     source = (root / (name.lower().replace(' ', '-') + '.luau')).read_text(encoding='utf-8').rstrip() + '\n'

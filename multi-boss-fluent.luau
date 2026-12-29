@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.32"
+local SCRIPT_VERSION = "1.33"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -17,7 +17,8 @@ local nativeBoss = importModule(modules.BossUI)
 local rewards = importModule(modules.RewardRevealUI_client)
 local fightRenderer = importModule(modules.FightRenderer)
 local nativeEventBoss = importModule(modules.SaveChristmasFactory2_client)
-local factoryConfig = importModule(RS.Shared.SaveChristmasConfig).FACTORY
+local christmasConfig = importModule(RS.Shared.SaveChristmasConfig)
+local factoryConfig = christmasConfig.FACTORY
 local sealedConfig = importModule(RS.Shared.UnsealedTrialConfig)
 local old = player:FindFirstChild("_CCMultiBossStop")
 if old then
@@ -542,6 +543,7 @@ local movingRow = nil
 local autoWalk = true
 local finishDelay = 4
 local event
+local giftPickup={enabled=false,busy=false,note="Off"}
 local krampusRow = {folder="Event_Krampus", name="Krampus's Disciple", krampus=true, nextAt=0,
     note="Off", walkTarget="", moveStartedAt=0}
 local sealed: any = {selected = false, smart = true, manualBorder = "Base", data = nil,
@@ -604,6 +606,7 @@ local function status()
             weathers = table.clone(infiniteTools.weathers), slots = infiniteTools.slots, weather = infiniteTools.weather, note = infiniteTools.note},
         weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note,
             weathers = table.clone(weatherTools.notify), sort = weatherTools.sort},
+        giftPickup={enabled=giftPickup.enabled,busy=giftPickup.busy,note=giftPickup.note},
         event = {enabled=event.enabled, batch=event.batch, target=event.target, note=event.note,
             pending=event.pending and event.pending.row.folder, wins=event.wins, losses=event.losses, krampusWins=event.krampusWins},
         krampus = {enabled=event.enabled, note=event.note,
@@ -1158,6 +1161,7 @@ end
     end
     table.insert(cleanupTasks,function() if listener then listener:Disconnect() end end)
     local function walkElf(row, at)
+        if giftPickup.busy then return false end
         local character = player.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1212,6 +1216,7 @@ end
         return route
     end
     local function walkToFurnaceTarget(at, targetName, radius)
+        if giftPickup.busy then return false end
         local character = player.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1367,7 +1372,8 @@ local function renderStatus()
     end
     local factoryState=event.state
     local krampusDetail = string.format("%s | %s\nEvent wins: %d | Losses: %d | Krampus wins: %d",
-        if not event.enabled then "Off" elseif event.batch then "Summon" else "Farm",event.note,
+        if not event.enabled then "Off" elseif event.batch then "Summon" else "Farm",
+        if event.enabled and giftPickup.busy and not event.pending then "Waiting for gift pickup" else event.note,
         event.wins,event.losses,event.krampusWins)
     if factoryState then
         local bars, inventory = factoryState.bars or {}, factoryState.parts or {}
@@ -1415,7 +1421,7 @@ local espState = {available = 0, matched = 0, drawn = 0, byType = {}}
 local giftEnabledOption = giftsTab:AddToggle("CCGiftESPEnabled", {Title = "Enable Gift ESP", Default = false})
 giftEnabledOption:OnChanged(function(value) espEnabled = value == true end)
 local giftTypeOption = giftsTab:AddDropdown("CCGiftTypes", {
-    Title = "Gift types", Description = "Select one or more types to display.",
+    Title = "Gift types", Description = "Shared by ESP and auto pickup. Clear all to skip every gift.",
     Values = giftTypes, Multi = true, Default = {}, AllowNull = true
 })
 giftTypeOption:SetValue(table.clone(selectedGiftTypes))
@@ -1424,13 +1430,19 @@ giftTypeOption:OnChanged(function(value)
     for kind, selected in pairs(value) do
         if selected == true then selectedGiftTypes[kind] = true end
     end
+    if giftPickup.busy then giftPickup.cancel("Gift filter changed") end
 end)
+local pickupOption = giftsTab:AddToggle("CCAutoGiftPickup", {
+    Title="Auto pick up gifts", Default=false,
+    Description="Walk to the nearest selected present in Winter Wonderland. Works with ESP off. Check your filter first."
+})
+local pickupSummary = giftsTab:AddParagraph({Title="Gift pickup",Content="Off"})
 local giftTracerOption = giftsTab:AddToggle("CCGiftTracers", {Title = "Show tracers", Default = true})
 giftTracerOption:OnChanged(function(value) espTracers = value == true end)
 local giftDistanceOption = giftsTab:AddToggle("CCGiftDistance", {Title = "Show distance", Default = true})
 giftDistanceOption:OnChanged(function(value) espDistance = value == true end)
 local giftRangeOption = giftsTab:AddSlider("CCGiftRange", {
-    Title = "Maximum distance (studs)", Default = 5000, Min = 50, Max = 10000, Rounding = 0
+    Title = "Maximum distance (studs)", Description="Applies to both ESP and auto pickup.", Default = 5000, Min = 50, Max = 10000, Rounding = 0
 })
 giftRangeOption:OnChanged(function(value) espRange = value end)
 local giftSummary = giftsTab:AddParagraph({Title = "Live gifts", Content = "ESP is off."})
@@ -1456,14 +1468,218 @@ local function clearGiftMarks()
 end
 table.insert(cleanupTasks, clearGiftMarks)
 
-local function giftKind(model)
-    local prompt = model:FindFirstChild("PickUp", true)
+local function giftKind(model, prompt)
+    prompt = prompt or model:FindFirstChild("PickUp", true)
     if not prompt or not prompt:IsA("ProximityPrompt") then return "Unknown" end
     local name = prompt.ObjectText:lower():match("^%s*(%w+)%s+present")
     for _, kind in ipairs(giftTypes) do
         if name == kind:lower() then return kind end
     end
     return "Unknown"
+end
+do
+    local create = (function()
+-- BEGIN GIFT PICKUP
+-- Only the current detour owns movement. Re-read the selected types and live
+-- prompts before each step, including after a yielding path computation.
+return function(ctx)
+    local pickup={enabled=false,busy=false,note="Off"}
+    local ignored=setmetatable({},{__mode="k"})
+    local target, owner, anchor, route, held, releaseAt, confirmBy
+    local function release()
+        if held then pcall(ctx.release,held); held=nil end
+    end
+    local function clearGoal()
+        release()
+        if route and owner then ctx.stop(owner) end
+        target,route,confirmBy=nil,nil,nil
+    end
+    function pickup.cancel(note)
+        clearGoal()
+        owner,anchor=nil,nil
+        pickup.busy=false
+        pickup.note=note or "Off"
+    end
+    function pickup.enable(on)
+        pickup.enabled=on
+        pickup.cancel(if on then "Looking for selected gifts" else "Off")
+    end
+    local function walk(pos,goal,now)
+        if not route or ctx.distance(goal,route.goal)>4 then
+            route={goal=goal,started=now,progress=pos,last=now,failures=0}
+        end
+        local r=route
+        if ctx.distance(pos,r.progress)>2 then
+            r.progress,r.last=pos,now
+        elseif now-r.last>1.8 then
+            r.failures+=1
+            r.points,r.last=nil,now
+        end
+        if r.failures>=3 or now-r.started>45 then return false end
+        if not r.points then
+            local ok,points=pcall(ctx.path,pos,goal)
+            if route~=r then return true end
+            r.points=if ok and points then points else {}
+            r.index,r.nextMove=1,0
+            return true
+        end
+        local point=r.points[r.index]
+        local jump=false
+        while point and ctx.atWaypoint(pos,point.Position) do
+            jump=jump or point.jump
+            r.index+=1
+            r.nextMove=0
+            point=r.points[r.index]
+        end
+        if now>=r.nextMove then
+            ctx.move(owner,if point then point.Position else goal,
+                jump or (point and point.jump) or (r.failures>0 and r.nextMove==0))
+            r.nextMove=now+0.5
+        end
+        return true
+    end
+    function pickup.tick()
+        if not pickup.enabled then return end
+        local selected=ctx.selected()
+        if not next(selected) then pickup.cancel("Select gift types first"); return end
+        local actor,pos=ctx.avatar()
+        if not actor or (owner and actor~=owner) then pickup.cancel("Waiting for character"); return end
+        if not ctx.inWinter(pos) then pickup.cancel("Go to Winter Wonderland"); return end
+        local now=ctx.clock()
+        local current,nearest,best,delayed
+        for _,g in ipairs(ctx.gifts()) do
+            if selected[g.kind] and ctx.inWinter(g.pos) then
+                local distance=ctx.distance(pos,g.pos)
+                if distance<=ctx.range() then
+                    if target and target.key==g.key and target.prompt==g.prompt and target.kind==g.kind then
+                        current=g
+                    end
+                    if (ignored[g.key] or 0)>now then delayed=true
+                    elseif g.enabled and (not best or distance<best) then
+                        nearest,best=g,distance
+                    end
+                end
+            end
+        end
+        if target and not current then clearGoal() end
+        if current and confirmBy then
+            if held and now>=releaseAt then release() end
+            if now<confirmBy then return end
+            ignored[current.key]=now+20
+            clearGoal()
+            pickup.note="Pickup unconfirmed. Check bag space or daily limit."
+            return
+        end
+        if current and not current.enabled then clearGoal(); current=nil end
+        local g=current or nearest
+        if not g then
+            if anchor and ctx.returnToFactory() and ctx.distance(pos,anchor)>6 then
+                pickup.note="Returning to the factory"
+                if not walk(pos,anchor,now) then pickup.cancel("Return path blocked") end
+                return
+            end
+            pickup.cancel(if delayed then "Retrying later. Check path, bag or daily limit." else "Waiting for selected gifts")
+            return
+        end
+        if not pickup.busy then
+            ctx.takeWalk()
+            pickup.busy,owner=true,actor
+            if ctx.returnToFactory() and ctx.nearFactory(pos) then anchor=pos end
+        end
+        if not target then clearGoal() end
+        target=g
+        local distance=ctx.distance(pos,g.pos)
+        if distance>math.min(7,g.radius*0.85) then
+            pickup.note=string.format("Walking to %s Present (%d studs)",g.kind,math.ceil(distance))
+            if not walk(pos,g.pos,now) then
+                ignored[g.key]=now+25
+                clearGoal()
+                pickup.note="Path blocked. Trying other gifts."
+            end
+            return
+        end
+        if route then ctx.stop(owner); route=nil end
+        pickup.note="Picking up "..g.kind.." Present"
+        local duration=math.max(g.duration+0.08,0.12)
+        held,releaseAt,confirmBy=g.prompt,now+duration,now+duration+2.5
+        ctx.press(g.prompt)
+    end
+    return pickup
+end
+-- END GIFT PICKUP
+    end)()
+    local paths=game:GetService("PathfindingService")
+    local function inWinter(pos)
+        local low,high=christmasConfig.MAP_MIN,christmasConfig.MAP_MAX
+        return pos.X>=low.X and pos.X<=high.X and pos.Y>=low.Y and pos.Y<=high.Y
+            and pos.Z>=low.Z and pos.Z<=high.Z
+    end
+    local function gifts()
+        local result={}
+        local folder=workspace:FindFirstChild("XmasMyPresents")
+        if not folder then return result end
+        for _,model in ipairs(folder:GetChildren()) do
+            local prompt=model:FindFirstChild("PickUp",true)
+            if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Parent
+                or prompt.MaxActivationDistance<=0 or prompt.ObjectText=="" then continue end
+            local holder=prompt.Parent
+            local pos
+            if holder:IsA("Attachment") then pos=holder.WorldPosition
+            elseif holder:IsA("BasePart") then pos=holder.Position
+            elseif holder:IsA("Model") then pos=holder:GetPivot().Position end
+            if pos then
+                table.insert(result,{key=model,kind=giftKind(model,prompt),pos=pos,prompt=prompt,
+                    enabled=prompt.Enabled,radius=prompt.MaxActivationDistance,duration=prompt.HoldDuration})
+            end
+        end
+        return result
+    end
+    giftPickup=create({
+        clock=os.clock, gifts=gifts, inWinter=inWinter, takeWalk=cancelWalk,
+        returnToFactory=function() return event.enabled and autoWalk end,
+        nearFactory=function(pos) return (pos-factoryConfig.FURNACE_AT).Magnitude<160 end,
+        range=function() return espRange end,
+        selected=function() return selectedGiftTypes end,
+        avatar=function()
+            local char=player.Character
+            local h=char and char:FindFirstChildOfClass("Humanoid")
+            local root=char and char:FindFirstChild("HumanoidRootPart")
+            if h and root and h.Health>0 and not h.Sit then return h,root.Position end
+        end,
+        distance=function(a,b) return (a-b).Magnitude end,
+        atWaypoint=function(pos,goal)
+            -- Waypoints are on the floor. The character root is several studs higher.
+            local offset=pos-goal
+            return math.abs(offset.Y)<5.5 and offset.X*offset.X+offset.Z*offset.Z<6.25
+        end,
+        path=function(from,goal)
+            local path=paths:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=5})
+            local steps={}
+            local ok=pcall(function() path:ComputeAsync(from,goal) end)
+            if ok and path.Status==Enum.PathStatus.Success then
+                for _,point in ipairs(path:GetWaypoints()) do
+                    table.insert(steps,{Position=point.Position,jump=point.Action==Enum.PathWaypointAction.Jump})
+                end
+            end
+            path:Destroy()
+            return steps
+        end,
+        move=function(h,pos,jump)
+            if jump then h.Jump=true end
+            h:MoveTo(pos)
+        end,
+        stop=function(h)
+            if h.Parent and h.Parent==player.Character and h.RootPart then h:MoveTo(h.RootPart.Position) end
+        end,
+        press=function(p) p:InputHoldBegin() end,
+        release=function(p) if p.Parent then p:InputHoldEnd() end end
+    })
+    pickupOption:OnChanged(function(value)
+        giftPickup.enable(value==true)
+        pickupSummary:SetDesc(giftPickup.note)
+        pickupSummary.LastSummary=giftPickup.note
+    end)
+    table.insert(cleanupTasks,function() giftPickup.enable(false) end)
 end
 local function giftScreenPosition(camera, worldPosition)
     local point, visible = camera:WorldToViewportPoint(worldPosition)
@@ -3572,7 +3788,10 @@ end
         modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
         alive = function() return alive and not Kamio.Unloaded end,
         bossPending = function() return pending ~= nil end,
-        cancelWalk = cancelWalk})
+        cancelWalk = function()
+            if giftPickup.busy then giftPickup.cancel("Travelling to Dungeons") end
+            cancelWalk()
+        end})
 end
 if not alive or Kamio.Unloaded then return end
 phase = "Account settings"
@@ -3609,7 +3828,7 @@ local configOK, configError = pcall(function()
             if option.idx == "CCDungeonRearSlots" or option.idx == "CCDungeon_carryPriority"
                 or option.idx == "CCDungeon_rearPriority" or option.idx == "CCDungeon_supportPriority" then return 0 end
             if option.idx == "CCMultiEnabled" then return 4 end
-            if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" then return 3 end
+            if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" or option.idx == "CCAutoGiftPickup" then return 3 end
             if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
@@ -3707,8 +3926,8 @@ function T.prepare(data, manager)
         if not seen[id] then return "unchanged" end
         return if seen[id].value then "ON" else "OFF"
     end
-    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
-        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
+    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s\nGift pickup: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
+        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoGiftPickup"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
         flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"))
 end
 
@@ -4010,6 +4229,7 @@ control.OnInvoke = function(action, arg)
     if action == "configure_esp" and type(arg) == "table" then
         if arg.enabled ~= nil then giftEnabledOption:SetValue(arg.enabled == true) end
         if type(arg.types) == "table" then giftTypeOption:SetValue(arg.types) end
+        if arg.pickup ~= nil then pickupOption:SetValue(arg.pickup == true) end
         return true
     end
     if action == "configure" and type(arg) == "table" then
@@ -4410,10 +4630,30 @@ local function tryBossTicket()
     return nil
 end
 
+task.spawn(function()
+    while alive and not Kamio.Unloaded do
+        if giftPickup.enabled then
+            setthreadidentity(8)
+            local ok,err=pcall(giftPickup.tick)
+            if not alive or Kamio.Unloaded then break end
+            if not ok then
+                pickupOption:SetValue(false)
+                giftPickup.note="Paused: "..tostring(err)
+                warn("[CC Gift pickup] "..tostring(err))
+            end
+            if pickupSummary.LastSummary~=giftPickup.note then
+                pickupSummary.LastSummary=giftPickup.note
+                pickupSummary:SetDesc(giftPickup.note)
+            end
+        end
+        task.wait(if giftPickup.busy then 0.1 else 0.5)
+    end
+end)
+
 -- The factory worker never owns the world/Sealed battle handle or cooldown clock.
 task.spawn(function()
     while alive and not Kamio.Unloaded do
-        if event.enabled then
+        if event.enabled and (not giftPickup.busy or event.pending) then
             setthreadidentity(8)
             local ok,err=pcall(event.tick)
             if not ok and alive and not Kamio.Unloaded then
