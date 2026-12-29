@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.35"
+local SCRIPT_VERSION = "1.36"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2511,15 +2511,15 @@ do
 local P = {}
 local borders = {Base = 0, Gold = 1, Magmatic = 2, Abyssal = 3, Mystic = 4, Chronicle = 5}
 local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
-    ["Blood Reaper"] = 285, ["Golden Girl"] = 280, ["Chairzen"] = 270,
+    ["Blood Reaper"] = 340, ["Golden Girl"] = 336, ["Chairzen"] = 270,
     ["Dragon Witch"] = 270, ["Reborn King"] = 255,
     ["White Reaper"] = 324, ["Slime God"] = 305, ["Lost From Light"] = 300,
     ["Lord of Mysteries"] = 276, ["Monkey King"] = 295, ["Hunter Chairman"] = 278,
     ["Planet Devourer"] = 252, ["The Dealer"] = 250, ["Strongest Man"] = 245,
-    ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 330,
-    ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 270,
-    ["Fire Fist"] = 280, -- Entei: entry burst, burn and conditional follow-up.
-    ["Rank 1 Hero"] = 288, ["Shining One"] = 271, ["Ice Queen"] = 256,
+    ["The First Emperor"] = 303, ["Divine General"] = 190, ["State Alchemists"] = 306, ["Cosmic Entity"] = 355,
+    ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 345,
+    ["Fire Fist"] = 333, ["Trickster"] = 331, ["Spy Couple"] = 312, ["Stellar Idol"] = 311,
+    ["Rank 1 Hero"] = 288, ["Shining One"] = 310, ["Ice Queen"] = 256, ["Omni King"] = 286,
     ["The Lie Eater"] = 244, ["Sorcerer Hunter"] = 234, ["All Seer"] = 225,
     ["Cyber Punk"] = 225, ["Pantera"] = 212, ["Smartest Scientist"] = 205,
     ["Sand Ninja"] = 162, ["Psychic Girl"] = 155, ["Steel Spider"] = 90 }
@@ -2877,12 +2877,24 @@ function P.sameTeam(a, b)
     end
     return true
 end
+local function sustainCarry(name)
+    return name=="Blood Reaper" or name=="Golden Girl"
+end
+local function partnerBonus(name,hasSustain)
+    if hasSustain and (name=="Fire Fist" or name=="Trickster") then return 12 end
+    return 0
+end
 function P.pick(offer, run, defs, opts, support, previous)
     local deck = if support then run.supDeck or {} else run.deck or {}
     local cap = tonumber(if support then run.supDeckCap else run.deckCap) or 10
     local helpers, attackers, alive = 0, 0, 0
+    local owned, core, hasSustain={},0,false
     if not support then
         for _, c in ipairs(deck) do
+            local name=P.definition(c,defs).name
+            if not owned[name] and (carryRatings[name] or 0)>=325 then core+=1 end
+            if name then owned[name]=true end
+            if sustainCarry(name) then hasSustain=true end
             if not c.dead and (c.hp or 1) > 0 then alive += 1 end
             if P.rear(c, defs) then helpers += 1 else attackers += 1 end
         end
@@ -2903,6 +2915,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         end
     end
     local neededIdx, neededScore, neededCard
+    local preferredIdx, preferredScore, preferredCard
     local cosmicIdx, cosmicScore, cosmicCard
     local bestIdx, bestScore, bestCard
     for i, raw in ipairs(offer.offers or {}) do
@@ -2910,6 +2923,14 @@ function P.pick(offer, run, defs, opts, support, previous)
         card.kind = if support then "sup" else "atk"
         card.border = card.border or (offer.borders or {})[i] or (if support then "Abyssal" else "Base")
         local score = P.score(card, defs, opts, deck)
+        local name=P.definition(card,defs).name
+        if not support and not owned[name] then score+=partnerBonus(name,hasSustain) end
+        -- A filler or retreat opener does not fill a carry slot. Keep the full
+        -- deck replacement check below even when a preferred carry appears.
+        if not support and core<2 and not owned[name] and (carryRatings[name] or 0)>=325
+            and (not preferredScore or score>preferredScore) then
+            preferredIdx,preferredScore,preferredCard=i,score,card
+        end
         if buildRear and P.rear(card,defs) and (rearRatings[P.definition(card,defs).name] or 0)>=265 then
             local duplicate=false
             for _,owned in ipairs(deck) do if owned.id==card.id then duplicate=true; break end end
@@ -2923,6 +2944,10 @@ function P.pick(offer, run, defs, opts, support, previous)
             and (not neededScore or score > neededScore) then neededIdx, neededScore, neededCard = i, score, card end
     end
     if cosmicIdx then neededIdx, neededScore, neededCard = cosmicIdx, cosmicScore, cosmicCard end
+    if preferredIdx and not cosmicIdx then
+        neededIdx=nil
+        bestIdx,bestScore,bestCard=preferredIdx,preferredScore,preferredCard
+    end
     if neededIdx then bestIdx, bestScore, bestCard = neededIdx, neededScore, neededCard end
     if not bestIdx then return nil, "No readable card offers" end
     local payload = {offerId = offer.offerId, option = bestIdx}
@@ -3142,9 +3167,28 @@ function P.plan(state, opts, defs, config, memory)
     end
     if run.pendingReward then
         local cap = #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1
-        local maxed = 0
-        for _,c in ipairs(run.deck or {}) do
-            if P.border(c)>=cap and not P.rear(c,defs) and not retreatOpener(c,defs) then maxed+=1 end
+        local maxed,healthyMaxed,hasSustain = 0,0,false
+        local project,projectPower,fallenProject,priorityAlive
+        for i,c in ipairs(run.deck or {}) do
+            if P.rear(c,defs) or retreatOpener(c,defs) then continue end
+            local tier=P.border(c)
+            local name=P.definition(c,defs).name
+            local hp=if c.dead then 0 else (c.hp or 1)
+            if tier>=cap then
+                maxed+=1
+                if hp>=0.85 then healthyMaxed+=1 end
+                if sustainCarry(name) then hasSustain=true end
+            elseif hp>0 and (name=="Cosmic Entity" or name=="Noir") then
+                priorityAlive=true
+            end
+            if tier<cap and tier>=3 and (carryRatings[name] or 0)>=300 then
+                local power=P.score(c,defs,opts)
+                if hp>=0.85 and (not projectPower or power>projectPower) then
+                    project,projectPower=i,power
+                elseif hp==0 and (not fallenProject or tier>P.border(run.deck[fallenProject])) then
+                    fallenProject=i
+                end
+            end
         end
         local buildingPair = (run.stage or 1)<=2 and maxed==1
         if (run.stage or 1) >= 2 then
@@ -3160,6 +3204,21 @@ function P.plan(state, opts, defs, config, memory)
                         return action("DungeonRewardPick", {{option="respite",target=entry.index}},
                             "Protect carry: "..tostring(P.definition(run.deck[entry.index],defs).name))
                     end
+                end
+            end
+            -- With a full team and recovery charges left, finish the second
+            -- carry before spending a reward on a fallen first carry. A fallen
+            -- third carry can wait for revival only behind two healthy anchors.
+            if alive>=5 and revives>=2 and (run.lives or 0)>=3 then
+                local finish
+                if buildingPair and healthyMaxed==0 and lead.hp==0 then
+                    finish=project
+                elseif run.stage>=3 and maxed==2 and healthyMaxed==2 and not project and not priorityAlive then
+                    finish=fallenProject
+                end
+                if finish then
+                    return action("DungeonRewardPick", {{option="upgrade",target=finish}},
+                        "Finish border: "..P.definition(run.deck[finish],defs).name)
                 end
             end
             if revives > 0 then
@@ -3193,9 +3252,14 @@ function P.plan(state, opts, defs, config, memory)
                 local score = abilityScore(c, defs)
                 if P.rear(c, defs) or retreatOpener(c,defs) then
                     score *= 0.35
-                elseif buildingPair then
-                    -- Finish a viable second carry instead of restarting on every new draft.
-                    score += P.border(c)*40
+                else
+                    -- A single Gold upgrade is cheap to leave behind. From
+                    -- Magmatic onward, finish a good carry before starting another.
+                    local tier=P.border(c)
+                    if score>=275 then
+                        score+=if tier>=2 then tier*17 else tier*5
+                    end
+                    if maxed==1 then score+=partnerBonus(name,hasSustain) end
                 end
                 if not highest or score > highest then target, highest = i, score end
             end

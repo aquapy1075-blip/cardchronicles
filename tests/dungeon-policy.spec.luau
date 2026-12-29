@@ -44,10 +44,10 @@ local run={deck={card(6),card(1),card(2),card(7),card(9),card(3)},supDeck={card(
 local team=P.team(run,defs,opts,false)
 check(team.atk[5]==6,"Reserve rear helper in final slot even with five attackers available")
 check(team.atk[1]==3 or team.atk[1]==2,"Special normal-fight openers go first")
-local carrySlot=table.find(team.atk,2)
+local carrySlot=table.find(team.atk,5)
 check(team.sup[carrySlot]==2,"Best attached support goes to strongest carry, not first weak slot")
 local boss=P.team(run,defs,opts,true)
-check(boss.atk[1]==2 and boss.atk[5]==6,"Boss: carry first, helper last")
+check(boss.atk[1]==5 and boss.atk[5]==6,"Boss: Blood Reaper leads at equal border and HP, helper last")
 run.deck[2].dead=true
 check(not table.find(P.team(run,defs,opts,true).atk,2),"Dead cards never equipped")
 local stringSup = {} for slot, idx in pairs(team.sup) do stringSup[tostring(slot)] = idx end
@@ -213,7 +213,7 @@ local lineup=P.team(trio,defs,{},true)
 check(lineup.atk[5]==5 and table.find(lineup.atk,1) and table.find(lineup.atk,3),'Keep three backline skills with Fairy Queen last')
 trio.deck[3]=card(21)
 lineup=P.team(trio,defs,{},true)
-check(lineup.atk[1]==4 and lineup.atk[2]==3 and lineup.atk[5]==5,'Partner Killer immediately follows carry')
+check(lineup.atk[1]==2 and lineup.atk[2]==3 and lineup.atk[5]==5,'Partner Killer immediately follows Noir')
 local previous={atk={2,1,0,0,0},sup={["1"]=1,["2"]=2}}
 local protect={stage=2,deckCap=3,deck={card(6),card(13),card(17)},team=previous,
     supDeck={card(5),card(4)},supDeckCap=2,draft={remaining=3,offers={1}}}
@@ -271,7 +271,7 @@ check(P.path(stock)=='q','Late recovery precedes merchant')
 stock.nodes.q.t='mystery';stock.nodes.m.edges={'e'};stock.nodes.e={t='elite',edges={'b'}}
 check(P.path(stock)=='q','A merchant cannot justify an extra late elite')
 defs[22]={name='Spirit Fox',type='Support'}
-local fox={stage=3,deck={card(15,'Chronicle',0.61),card(7,'Abyssal',0.50),card(6)},
+local fox={stage=3,deck={card(9,'Chronicle',0.61),card(7,'Abyssal',0.50),card(6)},
     supDeck={card(22),card(5)},team={atk={1,2,3,0,0},sup={1,2}}}
 local before=P.team(fox,defs,{},true)
 check(before.sup[table.find(before.atk,1)]==1,'No automatic support change before first loss')
@@ -365,4 +365,38 @@ cosmic.run.deck[2].border="Chronicle"
 check(P.plan(cosmic,{},defs,cfg,{}).args[1].target==1,"Noir after Cosmic")
 table.insert(cosmic.run.deck,card(992))
 check(P.plan(cosmic,{},defs,cfg,{}).args[1].target==1,"Noir before a second Cosmic")
+defs[993]={name="Trickster",type="Attack"}
+defs[994]={name="Spy Couple",type="Attack"}
+defs[995]={name="Stellar Idol",type="Attack"}
+defs[996]={name="Divine General",type="Attack"}
+defs[997]={name="Omni King",type="Attack"}
+local manual=base()
+local function manualReward(deck,stage,lives,revives)
+    manual.run={stage=stage,lives=lives or 3,reviveLeft=revives or 3,respiteLeft=3,pendingReward=true,deck=deck}
+    return P.plan(manual,{},defs,cfg,{}).args[1]
+end
+local function upgrade(deck,stage,index)
+    local v=manualReward(deck,stage)
+    return v.option=="upgrade" and v.target==index
+end
+check(P.pick({offers={996,9,3}},{deck={card(6)}},defs,{},false).option==2,"Draft Blood Reaper over Divine General or a helper with only filler")
+check(P.pick({offers={996,3,7}},{deck={}},defs,{},false).option==3,"Open with Golden Girl")
+check(P.pick({offers={996,993,7}},{deck={card(9)}},defs,{},false).option==2,"Draft a complementary Trickster after Blood Reaper")
+check(upgrade({card(996,"Abyssal"),card(16)},1,2),"Prior border alone cannot make Divine General the carry")
+check(upgrade({card(994),card(7),card(991)},1,2),"Golden Girl before Spy Couple")
+check(upgrade({card(7,"Chronicle"),card(994,"Gold"),card(16)},2,3),"Switch from Gold Spy Couple to Fire Fist")
+check(upgrade({card(7,"Chronicle"),card(994,"Magmatic"),card(16,"Chronicle"),card(991)},3,2),"Finish Spy Couple third")
+check(upgrade({card(9,"Chronicle"),card(995,"Gold"),card(993),card(7)},2,3),"Build Trickster before Gold Stellar Idol")
+check(upgrade({card(9,"Chronicle"),card(995,"Magmatic"),card(993,"Chronicle"),card(7)},3,2),"Complete Stellar Idol before starting Golden Girl")
+check(upgrade({card(997,"Chronicle"),card(991,"Abyssal"),card(16)},2,2),"Finish Shining One before starting Fire Fist")
+local recovering={card(9,"Chronicle",0),card(993,"Mystic"),card(6),card(3),card(6),card(6)}
+recovering[1].dead=true
+check(upgrade(recovering,2,2),"Healthy second carry with recovery to spare")
+check(manualReward(recovering,2,1).option=="revive","Protect the last life")
+check(manualReward(recovering,2,3,1).option=="revive","Keep emergency revival priority")
+local third={card(9,"Chronicle"),card(993,"Chronicle"),card(995,"Abyssal",0),card(6),card(7),card(3)}
+third[3].dead=true
+check(upgrade(third,3,3),"Finish the third border behind two healthy Chronicle carries")
+third[1].hp=0.5
+check(manualReward(third,3).option=="respite","Heal wounded lead first")
 print('PASS: '..passed..' dungeon policy checks')
