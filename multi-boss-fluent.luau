@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.31"
+local SCRIPT_VERSION = "1.32"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -540,14 +540,10 @@ local hiddenBattleCount = 0
 local pending = nil
 local movingRow = nil
 local autoWalk = true
-local eventInterval = 0.6
 local finishDelay = 4
-local factoryState = nil
-local lastFactoryPull = -100
-local factoryPush = nil
-local krampusRow = {folder = "Event_Krampus", name = "Krampus's Disciple", krampus = true,
-    selected = false, nextAt = 0, note = "Off", preparing = false,
-    walkTarget = "", moveStartedAt = 0, startedAt = 0, killsBefore = 0, sawFighting = false}
+local event
+local krampusRow = {folder="Event_Krampus", name="Krampus's Disciple", krampus=true, nextAt=0,
+    note="Off", walkTarget="", moveStartedAt=0}
 local sealed: any = {selected = false, smart = true, manualBorder = "Base", data = nil,
     histories = {}, cooldownUntil = 0, challengeCooldownUntil = 0, nextAt = 0, note = "Off", nativeCleared = false, needsSync = false}
 local sealedSummary
@@ -580,7 +576,7 @@ local function status()
     local list = {}
     for _, row in ipairs(rows) do
         table.insert(list, {
-            folder = row.folder, boss = row.name, selected = row.selected,
+            folder = row.folder, boss = row.name, selected = if row.elf then event.enabled else row.selected,
             border = row.border, cooldownKnown = row.cooldownKnown,
             cooldown = row.cooldownKnown and math.max(0, math.ceil(row.cooldownUntil - os.clock())) or nil,
             retryIn = math.max(0, math.ceil(row.nextAt - os.clock())),
@@ -608,9 +604,11 @@ local function status()
             weathers = table.clone(infiniteTools.weathers), slots = infiniteTools.slots, weather = infiniteTools.weather, note = infiniteTools.note},
         weatherWebhook = {enabled = weatherTools.webhook, note = weatherTools.note,
             weathers = table.clone(weatherTools.notify), sort = weatherTools.sort},
-        krampus = {enabled = krampusRow.selected, note = krampusRow.note,
-            retryIn = math.max(0, math.ceil(krampusRow.nextAt - os.clock())),
-            bars = factoryState and factoryState.bars, parts = factoryState and factoryState.parts}}
+        event = {enabled=event.enabled, batch=event.batch, target=event.target, note=event.note,
+            pending=event.pending and event.pending.row.folder, wins=event.wins, losses=event.losses, krampusWins=event.krampusWins},
+        krampus = {enabled=event.enabled, note=event.note,
+            retryIn=math.max(0, math.ceil(krampusRow.nextAt-os.clock())),
+            bars=event.state and event.state.bars, parts=event.state and event.state.parts}}
 end
 local function stop()
     setthreadidentity(8)
@@ -792,7 +790,7 @@ task.spawn(function()
 end)
 main:AddParagraph({
     Title = "Boss rotation",
-    Content = "1. Select bosses in Boss / Border, Sealed Boss or Event Bosses.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Current battles finish first.\nDefault menu key: Right Ctrl. Change it in Settings."
+    Content = "1. Select bosses in Boss / Border or Sealed Boss.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Event Bosses has its own toggle.\nDefault menu key: Right Ctrl. Change it in Settings."
 })
 local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
 
@@ -908,7 +906,7 @@ end)
 main:AddButton({Title = "Unload script", Callback = stop})
 main:AddParagraph({
     Title = "Supported content",
-    Content = "Six world bosses and three Christmas material Elves. Optional Krampus summoning in Event Bosses. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
+    Content = "Six world bosses. Use Event Bosses for the separate Elf and Krampus rotation. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
 })
 
 phase = "Sealed Boss"
@@ -934,16 +932,6 @@ sealedTab:AddButton({Title = "Reset Smart history", Callback = function()
     if sealed.resetHistory then sealed.resetHistory() end
 end})
 
-eventTab:AddParagraph({
-    Title = "Christmas materials",
-    Content = "Select any of the three Elves and a border, then enable Auto Boss in Controls.\nWalk to Santa's Factory first. Auto walk moves between nearby Elves.\nThe server requires you to stand near each Elf before starting its fight."
-})
-local eventSpeedOption = eventTab:AddSlider("CCEventInterval", {
-    Title = "Event fight interval (seconds)", Description = "Delay after an event fight. Server limits still apply.",
-    Default = 0.6, Min = 0.3, Max = 5, Rounding = 1
-})
-eventSpeedOption:OnChanged(function(value) eventInterval = value end)
-local walkOption = eventTab:AddToggle("CCEventWalk", {Title = "Auto walk to event bosses", Default = true})
 local function cancelWalk()
     if not movingRow then return end
     movingRow = nil
@@ -952,6 +940,355 @@ local function cancelWalk()
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if humanoid and root then humanoid:MoveTo(root.Position) end
 end
+do
+    local create = (function()
+-- BEGIN EVENT CYCLE
+-- Factory rotation has its own clock and pending fight. No regular boss state here.
+return function(ctx)
+    local cfg, clock = ctx.config, ctx.clock
+    local cycle = {enabled=false, batch=false, target=101, note="Off", wins=0, losses=0,
+        krampusWins=0, interval=0.3, elves={}}
+    local readyAt, refreshed, revision, serial = 0, -100, 0, 0
+    local focus
+    local function waitFor(note, seconds)
+        cycle.note = note
+        readyAt = clock() + seconds
+    end
+    function cycle.nextDelay()
+        if not cycle.enabled then return 0.5 end
+        local remaining=readyAt-clock()
+        -- Hit short tube and fight delays directly, and keep movement responsive.
+        return if remaining>0 then math.clamp(remaining,0.02,0.2) else 0.1
+    end
+    local function cache(s)
+        if type(s)~="table" or not s.ok or type(s.parts)~="table" or type(s.bars)~="table" then
+            refreshed=-100
+            return false
+        end
+        cycle.state, refreshed = s, clock()
+        serial+=1
+        return true
+    end
+    function cycle.enable(on)
+        revision+=1
+        cycle.enabled = on
+        readyAt, refreshed = 0, -100
+        if not on then
+            ctx.stopWalk()
+            focus=nil
+        end
+        cycle.note=if on then "Reading factory inventory" else "Off"
+    end
+    local function finish(fight, won)
+        if cycle.pending~=fight then return end
+        cycle.pending=nil
+        if won==true then
+            cycle.wins+=1
+            if fight.krampus then cycle.krampusWins+=1 end
+        elseif won==false then cycle.losses+=1 end
+        local result = if won==nil then "Result unavailable" elseif won then "Won" else "Lost"
+        fight.row.note=result
+        waitFor(if cycle.enabled then fight.row.name.." - "..result else "Off", cycle.interval)
+    end
+    function cycle.push(topic, data)
+        if topic~="factory" or type(data)~="table" or not ctx.live() then return end
+        if data.state then cache(data.state) end
+        local fight=cycle.pending
+        if not fight then return end
+        if fight.krampus then
+            if data.kind~="krampus" then return end
+        elseif data.kind~="elf" or data.elf~=fight.row.elf
+            or (data.tier and tonumber(data.tier)~=fight.tier) then return end
+        -- A final result outranks an in-flight reply, even without a new inventory.
+        serial+=1
+        if type(data.state)~="table" or data.state.fighting then refreshed=-100 end
+        finish(fight,data.won)
+    end
+    local function request(action,...)
+        local before=serial
+        local ok,result=pcall(ctx.request,action,...)
+        if not ok or type(result)~="table" then
+            refreshed=-100
+            return nil,"Factory request unconfirmed"
+        end
+        if serial==before then
+            cache(if action=="state" then result else result.state)
+        end
+        if not result.ok then
+            return nil,tostring(result.err or result.reason or "Factory unavailable"),
+                tonumber(result.retryAfter or result.secondsLeft)
+        end
+        return result
+    end
+    local function reject(row, reason, retry)
+        local lower=reason:lower()
+        local slow=lower:find("thrott") or lower:find("too fast") or lower:find("rate")
+        local delay=math.max(retry or 0, if slow then 5 else 1.5)
+        row.note=reason
+        refreshed=-100
+        waitFor(row.name..": "..reason,delay)
+    end
+    local function start(row,s,tier)
+        local token=revision
+        if not ctx.canFight() then waitFor("Waiting for an available battle slot",0.2); return end
+        if token~=revision or not ctx.live() then return end
+        local fight={row=row,tier=tier,krampus=row.krampus,started=clock(),kills=tonumber(s.kills) or 0}
+        cycle.pending=fight
+        row.note="Starting"
+        cycle.note="Starting "..row.name
+        local result,reason,retry
+        if fight.krampus then result,reason,retry=request("summon")
+        else result,reason,retry=request("fight",row.elf,tier,false) end
+        -- A fast result can arrive before InvokeServer returns.
+        if cycle.pending~=fight then return end
+        if not result then
+            cycle.pending=nil
+            if token~=revision or not ctx.live() then return end
+            reject(row,reason,retry)
+            return
+        end
+        row.note="In battle"
+        if token~=revision or not ctx.live() then return end
+        cycle.note="Fighting "..row.name
+        readyAt=clock()+3
+    end
+    local function choose(s)
+        local required=tonumber(cfg.BAR) or 5
+        local enough, stocked=true,true
+        local tube,nearest,elf,dist
+        for _,part in ipairs(cfg.PARTS) do
+            local count=tonumber(s.parts[part.id]) or 0
+            local fill=tonumber(s.bars[part.id]) or 0
+            if count+fill<required then enough=false end
+            if fill<required then
+                local d=ctx.distance(cfg.TUBES[part.id])
+                if not nearest or d<nearest then nearest,tube=d,part end
+            end
+            local row=cycle.elves[part.elf]
+            if count<cycle.target then
+                stocked=false
+                if row and clock()>=row.nextAt then
+                    local d=if focus==row then -1 else ctx.distance(cfg.ELF_BY_ID[row.elf].at)
+                    if not dist or d<dist then elf,dist=row,d end
+                end
+            elseif row then row.note="Stocked" end
+        end
+        if not enough then cycle.batch=false elseif stocked then cycle.batch=true end
+        focus=if cycle.batch then nil else elf
+        return focus,tube
+    end
+    function cycle.tick()
+        if not cycle.enabled or not ctx.live() or clock()<readyAt then return end
+        local token=revision
+        if not ctx.available() then waitFor("Christmas event unavailable",5); return end
+        local age=if cycle.pending or (cycle.state and cycle.state.fighting) then 0.8 else 3
+        if not cycle.state or clock()-refreshed>=age then
+            local pending=cycle.pending
+            local result,reason,retry=request("state")
+            if token~=revision or not ctx.live() or pending~=cycle.pending then return end
+            if not result or refreshed<0 then
+                waitFor(reason or "Incomplete factory data",math.max(3,retry or 0))
+                return
+            end
+        end
+        local s=cycle.state
+        if not s.on or not s.open then ctx.stopWalk(); waitFor("Christmas factory is closed",10); return end
+        local fight=cycle.pending
+        if fight then
+            local killed=fight.krampus and (tonumber(s.kills) or 0)>fight.kills
+            if killed then finish(fight,true)
+            elseif s.fighting then fight.busy=true; readyAt=clock()+1
+            elseif fight.busy or clock()-fight.started>8 then finish(fight,nil)
+            else readyAt=clock()+0.8 end
+            return
+        end
+        if s.fighting then waitFor("Waiting for current event fight",0.8); return end
+        local row,part=choose(s)
+        if not cycle.batch then
+            if not row then ctx.stopWalk(); waitFor("Waiting for an eligible Elf or border",1); return end
+            local tier=table.find({"Base","Gold","Magmatic","Abyssal"},row.border)
+            local unlocked=false
+            for _,elf in ipairs(s.elves or {}) do
+                if elf.id==row.elf and elf.unlocked and tier and tier<=(tonumber(elf.beat) or 0)+1 then unlocked=true end
+            end
+            if not unlocked then
+                row.note,row.nextAt="Elf or border locked",clock()+15
+                ctx.stopWalk()
+                return
+            end
+            cycle.note="Farm "..row.name.." ["..row.border.."]"
+            if ctx.walkElf(row,cfg.ELF_BY_ID[row.elf].at) then start(row,s,tier)
+            else cycle.note=row.note end
+            return
+        end
+        local boss=ctx.krampus
+        local at=if part then cfg.TUBES[part.id] else cfg.FURNACE_AT
+        local target=if part then part.name.." tube" else "Spirit Furnace"
+        if not ctx.walkFurnace(at,target,if part then 7 else 18) then
+            cycle.note=boss.note
+            readyAt=boss.nextAt
+            return
+        end
+        if not part then start(boss,s); return end
+        cycle.note="Adding "..part.name
+        local result,reason,retry=request("add",part.id)
+        if token~=revision or not ctx.live() then return end
+        if result then readyAt=clock()+0.15 else reject(boss,reason,retry) end
+    end
+    return cycle
+end
+-- END EVENT CYCLE
+    end)()
+    local remote, push, listener
+    local function available()
+        local folder = RS:FindFirstChild("SaveChristmas")
+        remote = folder and folder:FindFirstChild("Factory")
+        local incoming = folder and folder:FindFirstChild("Push")
+        if incoming ~= push then
+            if listener then listener:Disconnect() end
+            push = incoming
+            if push then
+                listener = push.OnClientEvent:Connect(function(topic,data)
+                    setthreadidentity(8)
+                    event.push(topic,data)
+                end)
+            end
+        end
+        return remote and push
+    end
+    table.insert(cleanupTasks,function() if listener then listener:Disconnect() end end)
+    local function walkElf(row, at)
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not root or not humanoid or humanoid.Health <= 0 then
+            cancelWalk()
+            row.note, row.nextAt = "Waiting for your character.", os.clock() + 1
+            return
+        end
+        local distance = ((root.Position - at) * Vector3.new(1, 0, 1)).Magnitude
+        if distance > math.min(20, factoryConfig.RANGE - 4) or math.abs(root.Position.Y - at.Y) > 15 then
+            if not autoWalk or distance > 180 or math.abs(root.Position.Y - at.Y) > 30 then
+                cancelWalk()
+                row.note, row.nextAt = "Walk to " .. row.name .. " in Santa's Factory.", os.clock() + 1
+                return
+            end
+            if movingRow ~= row then
+                movingRow, row.moveStartedAt = row, os.clock()
+            end
+            if os.clock() - row.moveStartedAt > 15 then
+                cancelWalk()
+                row.note, row.nextAt = "Path blocked. Move closer to this Elf.", os.clock() + 10
+                return
+            end
+            if os.clock() >= (row.nextMove or 0) then
+                row.nextMove = os.clock()+0.45
+                humanoid:MoveTo(Vector3.new(at.X, root.Position.Y, at.Z))
+            end
+            row.note = "Walking to boss (" .. math.ceil(distance) .. " studs)"
+            return
+        end
+        cancelWalk()
+        return true
+    end
+    -- Route around the outside of the furnace instead of crossing its central tanks.
+    local furnaceRoute = nil
+    local furnaceRouteIndex = 1
+    local furnaceProgressAt = 0
+    local furnaceProgressPosition = Vector3.zero
+    local function makeFurnaceRoute(position, goal)
+        local center = factoryConfig.FURNACE_AT
+        local from = math.atan2(position.Z - center.Z, position.X - center.X)
+        local to = math.atan2(goal.Z - center.Z, goal.X - center.X)
+        local delta = (to - from + math.pi) % (2 * math.pi) - math.pi
+        local route = {}
+        local segments = math.max(1, math.ceil(math.abs(delta) / (math.pi / 10)))
+        for step = 0, segments do
+            local angle = from + delta * step / segments
+            table.insert(route, Vector3.new(center.X + math.cos(angle) * 22,
+                position.Y, center.Z + math.sin(angle) * 22))
+        end
+        table.insert(route, Vector3.new(goal.X, position.Y, goal.Z))
+        return route
+    end
+    local function walkToFurnaceTarget(at, targetName, radius)
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not root or not humanoid or humanoid.Health <= 0 then
+            krampusRow.note = "Waiting for your character"
+            return false
+        end
+        local distance = ((root.Position - at) * Vector3.new(1, 0, 1)).Magnitude
+        if distance <= radius and math.abs(root.Position.Y - at.Y) < 14 then
+            if movingRow == krampusRow then cancelWalk() end
+            furnaceRoute = nil
+            return true
+        end
+        if not autoWalk or distance > 180 or math.abs(root.Position.Y - at.Y) > 30 then
+            if movingRow == krampusRow then cancelWalk() end
+            furnaceRoute = nil
+            krampusRow.note = "Walk to " .. targetName .. " in Santa's Factory"
+            krampusRow.nextAt = os.clock() + 2
+            return false
+        end
+        if movingRow ~= krampusRow or krampusRow.walkTarget ~= targetName or not furnaceRoute then
+            cancelWalk()
+            movingRow = krampusRow
+            krampusRow.moveStartedAt, krampusRow.walkTarget = os.clock(), targetName
+            local center = factoryConfig.FURNACE_AT
+            local outward = (at - center) * Vector3.new(1, 0, 1)
+            local goal = if radius < 10 and outward.Magnitude > 0.1 then at + outward.Unit * 5
+                else Vector3.new(center.X, root.Position.Y, center.Z + 15.5)
+            furnaceRoute, furnaceRouteIndex = makeFurnaceRoute(root.Position, goal), 1
+            furnaceProgressAt, furnaceProgressPosition = os.clock(), root.Position
+        end
+        if os.clock() - krampusRow.moveStartedAt > 25 then
+            cancelWalk()
+            furnaceRoute = nil
+            krampusRow.note, krampusRow.nextAt = "Path blocked. Move closer to the furnace.", os.clock() + 8
+            return false
+        end
+        while furnaceRouteIndex < #furnaceRoute
+            and ((root.Position - furnaceRoute[furnaceRouteIndex]) * Vector3.new(1, 0, 1)).Magnitude < 3 do
+            furnaceRouteIndex += 1
+        end
+        if (root.Position - furnaceProgressPosition).Magnitude > 1.5 then
+            furnaceProgressAt, furnaceProgressPosition = os.clock(), root.Position
+        elseif os.clock() - furnaceProgressAt > 1.5 then
+            humanoid.Jump = true
+            furnaceProgressAt = os.clock()
+        end
+        humanoid:MoveTo(furnaceRoute[furnaceRouteIndex])
+        krampusRow.note = "Walking around furnace to " .. targetName .. " (" .. math.ceil(distance) .. " studs)"
+        return false
+    end
+    event = create({
+        config=factoryConfig, clock=os.clock, krampus=krampusRow,
+        live=function() return alive and not Kamio.Unloaded end,
+        available=available,
+        request=function(...) return remote:InvokeServer(...) end,
+        canFight=notifications.CanStartFight,
+        walkElf=walkElf, walkFurnace=walkToFurnaceTarget, stopWalk=cancelWalk,
+        distance=function(at)
+            local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            return if root then (root.Position-at).Magnitude else math.huge
+        end
+    })
+end
+local eventOption = eventTab:AddToggle("CCAutoEventBoss", {
+    Title="Auto Event Boss", Default=false,
+    Description="Farm all three Elves to 101+ of each material, then summon and fight Krampus repeatedly. Independent of Auto Boss."
+})
+eventOption:OnChanged(function(value) event.enable(value==true) end)
+krampusSummary = eventTab:AddParagraph({Title="Event progress",Content="Off"})
+eventTab:AddParagraph({Title="Santa's Factory",Content="Start near the Elves. Each summon uses 5 of each material, including furnace progress. When a set runs out, farming resumes. Wildcards are never spent."})
+local eventSpeedOption = eventTab:AddSlider("CCEventInterval", {
+    Title="Event retry delay (seconds)", Description="Delay after a confirmed fight. Server cooldowns still apply.",
+    Default=0.3, Min=0.3, Max=5, Rounding=1
+})
+eventSpeedOption:OnChanged(function(value) event.interval=value end)
+local walkOption = eventTab:AddToggle("CCEventWalk", {Title="Auto walk to event bosses", Default=true})
 walkOption:OnChanged(function(value)
     autoWalk = value == true
     if not autoWalk then cancelWalk() end
@@ -968,10 +1305,7 @@ master:OnChanged(function(value)
         if packets.BossAutoSelectionClear then packets.BossAutoSelectionClear:Fire() end
         setMessage("Running the selected boss rotation.")
     else
-        cancelWalk()
-        krampusRow.preparing = false
-        if krampusRow.selected and pending ~= krampusRow then krampusRow.note = "Stopped (Auto Boss OFF)" end
-        setMessage("Stopped. Any battle already started will continue.")
+        setMessage("Auto Boss off. Active battles continue. Event Boss runs independently.")
     end
 end)
 phase = "Boss selection"
@@ -981,11 +1315,16 @@ for index, row in ipairs(rows) do
     row.selected, row.border, row.nextAt, row.note = false, "Base", 0, ""
     row.cooldownUntil, row.cooldownKnown = 0, false
     local section = (if row.elf then eventTab else bossesTab):AddSection(row.name)
-    local toggle = section:AddToggle("CCBoss_" .. row.folder, {Title = "Fight " .. row.name, Default = false})
-    toggle:OnChanged(function(value)
-        row.selected = value == true
-        row.nextAt = 0
-    end)
+    local toggle
+    if row.elf then
+        event.elves[row.elf] = row
+    else
+        toggle = section:AddToggle("CCBoss_" .. row.folder, {Title="Fight "..row.name, Default=false})
+        toggle:OnChanged(function(value)
+            row.selected = value == true
+            row.nextAt = 0
+        end)
+    end
     local dropdown = section:AddDropdown("CCBorder_" .. row.folder, {
         Title = "Border", Values = if row.elf then {"Base", "Gold", "Magmatic", "Abyssal"} else borders, Multi = false, Default = 1
     })
@@ -1001,26 +1340,6 @@ for index, row in ipairs(rows) do
     optionsByFolder[row.folder] = {toggle = toggle, dropdown = dropdown, index = index}
 end
 
-local krampusSection = eventTab:AddSection("Krampus's Disciple")
-local krampusOption = krampusSection:AddToggle("CCAutoKrampus", {
-    Title = "Auto summon + fight Krampus", Default = false,
-    Description = "With Auto Boss ON: use 5 of each material, summon, fight, then resume Elf farming."
-})
-krampusOption:OnChanged(function(value)
-    krampusRow.selected = value == true
-    krampusRow.nextAt = 0
-    krampusRow.note = if krampusRow.selected then "Waiting for materials" else "Off"
-    if not krampusRow.selected then
-        krampusRow.preparing = false
-        if movingRow == krampusRow then cancelWalk() end
-    end
-end)
-krampusSummary = krampusSection:AddParagraph({Title = "Furnace / Krampus", Content = "Off"})
-krampusSection:AddParagraph({
-    Title = "How it works",
-    Content = "Prioritizes Krampus once the furnace plus your bag contain 5 Toy Gears, 5 Ribbon Spools and 5 Royal Seals.\nUses existing furnace progress first. Auto walk must be ON to reach the tubes and furnace automatically.\nDoes not spend wildcard parts. Switch Auto Boss OFF to stop future summons."
-})
-
 local function formatTime(seconds)
     seconds = math.max(0, math.ceil(seconds))
     return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
@@ -1034,7 +1353,7 @@ local function renderStatus()
             else "Unknown"
         local detail = (if row.elf then "Availability: " else "Cooldown: ") .. cooldown
         if movingRow == row then detail ..= " | Walking to boss" end
-        if pending == row then detail ..= " | In battle" end
+        if pending == row or (event.pending and event.pending.row==row) then detail ..= " | In battle" end
         if row.nextAt > os.clock() then
             detail ..= " | Retry in " .. formatTime(row.nextAt - os.clock())
         end
@@ -1044,21 +1363,24 @@ local function renderStatus()
             row.cooldownLabel:SetDesc(detail)
         end
         table.insert(parts, string.format("%s [%s] %s | %s",
-            row.name, row.border, if row.selected then "ON" else "OFF", detail))
+            row.name, row.border, if row.selected or (row.elf and event.enabled) then "ON" else "OFF", detail))
     end
-    local krampusDetail = krampusRow.note
+    local factoryState=event.state
+    local krampusDetail = string.format("%s | %s\nEvent wins: %d | Losses: %d | Krampus wins: %d",
+        if not event.enabled then "Off" elseif event.batch then "Summon" else "Farm",event.note,
+        event.wins,event.losses,event.krampusWins)
     if factoryState then
         local bars, inventory = factoryState.bars or {}, factoryState.parts or {}
         krampusDetail ..= string.format("\nFurnace: Gears %d/5 | Ribbons %d/5 | Seals %d/5",
             bars.gear or 0, bars.ribbon or 0, bars.seal or 0)
-        krampusDetail ..= string.format("\nBag: Gears %d | Ribbons %d | Seals %d",
+        krampusDetail ..= string.format("\nBag: Gears %d/101 | Ribbons %d/101 | Seals %d/101",
             inventory.gear or 0, inventory.ribbon or 0, inventory.seal or 0)
     end
     if krampusSummary.LastSummary ~= krampusDetail then
         krampusSummary.LastSummary = krampusDetail
         krampusSummary:SetDesc(krampusDetail)
     end
-    table.insert(parts, "Krampus [" .. (if krampusRow.selected then "ON" else "OFF") .. "]: " .. krampusDetail)
+    table.insert(parts, "Krampus [" .. (if event.enabled then "ON" else "OFF") .. "]: " .. krampusDetail)
     local summary = table.concat(parts, "\n")
     if summary ~= logParagraph.LastSummary then
         logParagraph.LastSummary = summary
@@ -3281,11 +3603,13 @@ local configOK, configError = pcall(function()
     end
     function saveManager:ApplyObjects(objects)
         local function priority(option)
+            -- Legacy Elf and Krampus switches must never enable the new spending loop.
+            if option.idx == "CCAutoKrampus" or (type(option.idx) == "string" and option.idx:match("^CCBoss_Event_")) then return 0 end
             -- Retired dungeon controls can still be present in pre-1.8 account files.
             if option.idx == "CCDungeonRearSlots" or option.idx == "CCDungeon_carryPriority"
                 or option.idx == "CCDungeon_rearPriority" or option.idx == "CCDungeon_supportPriority" then return 0 end
             if option.idx == "CCMultiEnabled" then return 4 end
-            if option.idx == "CCAutoDungeon" then return 3 end
+            if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" then return 3 end
             if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
@@ -3383,8 +3707,8 @@ function T.prepare(data, manager)
         if not seen[id] then return "unchanged" end
         return if seen[id].value then "ON" else "OFF"
     end
-    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
-        #objects, flag("CCMultiEnabled"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
+    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
+        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
         flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"))
 end
 
@@ -3680,7 +4004,7 @@ control.OnInvoke = function(action, arg)
         if arg.border and table.find(borders, arg.border) then manualSealedBorder:SetValue(arg.border) end
         return true
     end
-    if action == "configure_krampus" then krampusOption:SetValue(arg == true); return true end
+    if action == "enable_event" then eventOption:SetValue(arg == true); return true end
     if action == "hide_rewards" then hideRewardsOption:SetValue(arg == true); return true end
     if action == "hide_battle" then hideBattleOption:SetValue(arg == true); return true end
     if action == "configure_esp" and type(arg) == "table" then
@@ -3692,7 +4016,7 @@ control.OnInvoke = function(action, arg)
         local opt = optionsByFolder[arg.folder]
         if not opt then return false end
         if arg.border and table.find(opt.dropdown.Values, arg.border) then opt.dropdown:SetValue(arg.border) end
-        if arg.selected ~= nil then opt.toggle:SetValue(arg.selected == true) end
+        if arg.selected ~= nil and opt.toggle then opt.toggle:SetValue(arg.selected == true) end
         return true
     end
     if action == "enable" then
@@ -3713,7 +4037,7 @@ table.insert(connections, packets.BossFightResult.OnClientEvent:Connect(function
     if not alive or type(result) ~= "table" then return end
     setCooldown(result.bossFolderName or (pending and pending.folder), result.bossCooldownRemaining)
     if not pending then return end
-    if pending.elf or pending.krampus or pending.sealed then return end
+    if pending.sealed then return end
     if result.bossFolderName and result.bossFolderName ~= pending.folder then return end
     local row = pending
     pending = nil
@@ -4027,330 +4351,6 @@ task.spawn(function()
     end
 end)
 
-local function factoryRemotes()
-    local folder = RS:FindFirstChild("SaveChristmas")
-    return folder and folder:FindFirstChild("Factory"), folder and folder:FindFirstChild("Push")
-end
-local function finishKrampus(won)
-    if pending ~= krampusRow then return end
-    pending = nil
-    lastFinished, finishDelay = os.clock(), eventInterval
-    krampusRow.nextAt = os.clock() + eventInterval
-    krampusRow.note = if won then "Won" else "Lost"
-    if won then wins += 1 else losses += 1 end
-    lastFactoryPull = -100
-    setMessage("Krampus: " .. krampusRow.note)
-end
-local function receiveFactoryPush(topic, data)
-    setthreadidentity(8)
-    if not alive or topic ~= "factory" or type(data) ~= "table" then return end
-    if type(data.state) == "table" and data.state.ok then
-        factoryState = data.state
-        lastFactoryPull = os.clock()
-    end
-    if data.kind == "krampus" and pending == krampusRow then
-        finishKrampus(data.won == true)
-        return
-    end
-    if data.kind ~= "elf" or not pending or pending.elf ~= data.elf then return end
-    local row = pending
-    if data.tier and tonumber(data.tier) ~= row.fightTier then return end
-    pending = nil
-    lastFinished = os.clock()
-    finishDelay = eventInterval
-    row.nextAt = os.clock() + eventInterval
-    if data.won == true then wins += 1 else losses += 1 end
-    row.note = if data.won == true then "Won" else "Lost"
-    setMessage(row.name .. " [" .. row.border .. "]: " .. row.note)
-    -- Never reuse a stale fighting flag after an event result.
-    lastFactoryPull = -100
-    for _, other in ipairs(rows) do
-        if other.elf and other.note == "Waiting for current event fight." then other.nextAt = 0 end
-    end
-end
-local function bindFactoryPush()
-    local _, push = factoryRemotes()
-    if push and push ~= factoryPush then
-        factoryPush = push
-        table.insert(connections, push.OnClientEvent:Connect(receiveFactoryPush))
-    end
-end
-bindFactoryPush()
-local function eventFight(row)
-    bindFactoryPush()
-    local remote = factoryRemotes()
-    if not remote or not factoryPush then
-        row.note, row.nextAt = "Christmas event is not available.", os.clock() + 15
-        cancelWalk()
-        return
-    end
-    if not factoryState or os.clock() - lastFactoryPull >= (if factoryState.fighting then 0.75 else 3) then
-        local ok, state = pcall(function() return remote:InvokeServer("state") end)
-        lastFactoryPull = os.clock()
-        if ok and type(state) == "table" and state.ok then factoryState = state
-        else
-            row.note, row.nextAt = "Could not read event state.", os.clock() + 10
-            cancelWalk()
-            return
-        end
-    end
-    if not factoryState.on or not factoryState.open then
-        row.note, row.nextAt = "Christmas factory is closed.", os.clock() + 15
-        cancelWalk()
-        return
-    end
-    if factoryState.fighting and factoryState.fighting ~= false then
-        row.note, row.nextAt = "Waiting for current event fight.", os.clock() + 0.5
-        cancelWalk()
-        return
-    end
-    local elfState = nil
-    for _, state in ipairs(factoryState.elves or {}) do
-        if state.id == row.elf then elfState = state; break end
-    end
-    local tier = table.find({"Base", "Gold", "Magmatic", "Abyssal"}, row.border)
-    if not tier or not elfState or elfState.unlocked ~= true
-        or tier > math.min(4, (tonumber(elfState.beat) or 0) + 1) then
-        row.note, row.nextAt = "Elf or border locked. Complete its prerequisites first.", os.clock() + 30
-        cancelWalk()
-        return
-    end
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not root or not humanoid or humanoid.Health <= 0 then
-        cancelWalk()
-        row.note, row.nextAt = "Waiting for your character.", os.clock() + 1
-        return
-    end
-    local at = factoryConfig.ELF_BY_ID[row.elf].at
-    local distance = ((root.Position - at) * Vector3.new(1, 0, 1)).Magnitude
-    if distance > math.min(20, factoryConfig.RANGE - 4) or math.abs(root.Position.Y - at.Y) > 15 then
-        if not autoWalk or distance > 180 or math.abs(root.Position.Y - at.Y) > 30 then
-            cancelWalk()
-            row.note, row.nextAt = "Walk to " .. row.name .. " in Santa's Factory.", os.clock() + 1
-            return
-        end
-        if movingRow ~= row then
-            movingRow, row.moveStartedAt = row, os.clock()
-        end
-        if os.clock() - row.moveStartedAt > 15 then
-            cancelWalk()
-            row.note, row.nextAt = "Path blocked. Move closer to this Elf.", os.clock() + 10
-            return
-        end
-        humanoid:MoveTo(Vector3.new(at.X, root.Position.Y, at.Z))
-        row.note = "Walking to boss (" .. math.ceil(distance) .. " studs)"
-        return
-    end
-    cancelWalk()
-    pending = row
-    row.startedAt, row.fightTier = os.clock(), tier
-    lastAttempt = os.clock()
-    setMessage("Starting " .. row.name .. " [" .. row.border .. "]")
-    local ok, response = pcall(function()
-        return remote:InvokeServer("fight", row.elf, tier, false)
-    end)
-    if not alive then return end
-    if pending ~= row then return end
-    if ok and type(response) == "table" and response.ok == true then
-        row.note = "In battle"
-        lastFactoryPull = -100
-        return
-    end
-    pending = nil
-    row.note = if ok and type(response) == "table" then tostring(response.err or "Try again.") else tostring(response)
-    local lowerReason = row.note:lower()
-    local backoff = if lowerReason:find("thrott") or lowerReason:find("too fast")
-        or lowerReason:find("rate") then 5 else 1.5
-    row.nextAt = os.clock() + backoff
-    lastFactoryPull = -100
-    setMessage(row.name .. " [" .. row.border .. "]: " .. row.note)
-end
-
-
-local function pullFactoryState(maxAge)
-    local remote = factoryRemotes()
-    if not remote then return nil end
-    if factoryState and os.clock() - lastFactoryPull < maxAge then return factoryState end
-    local ok, state = pcall(function() return remote:InvokeServer("state") end)
-    lastFactoryPull = os.clock()
-    if ok and type(state) == "table" and state.ok then
-        factoryState = state
-        return state
-    end
-    return nil
-end
--- Route around the outside of the furnace instead of crossing its central tanks.
-local furnaceRoute = nil
-local furnaceRouteIndex = 1
-local furnaceProgressAt = 0
-local furnaceProgressPosition = Vector3.zero
-local function makeFurnaceRoute(position, goal)
-    local center = factoryConfig.FURNACE_AT
-    local from = math.atan2(position.Z - center.Z, position.X - center.X)
-    local to = math.atan2(goal.Z - center.Z, goal.X - center.X)
-    local delta = (to - from + math.pi) % (2 * math.pi) - math.pi
-    local route = {}
-    local segments = math.max(1, math.ceil(math.abs(delta) / (math.pi / 10)))
-    for step = 0, segments do
-        local angle = from + delta * step / segments
-        table.insert(route, Vector3.new(center.X + math.cos(angle) * 22,
-            position.Y, center.Z + math.sin(angle) * 22))
-    end
-    table.insert(route, Vector3.new(goal.X, position.Y, goal.Z))
-    return route
-end
-local function walkToFurnaceTarget(at, targetName, radius)
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not root or not humanoid or humanoid.Health <= 0 then
-        krampusRow.note = "Waiting for your character"
-        return false
-    end
-    local distance = ((root.Position - at) * Vector3.new(1, 0, 1)).Magnitude
-    if distance <= radius and math.abs(root.Position.Y - at.Y) < 14 then
-        if movingRow == krampusRow then cancelWalk() end
-        furnaceRoute = nil
-        return true
-    end
-    if not autoWalk or distance > 180 or math.abs(root.Position.Y - at.Y) > 30 then
-        if movingRow == krampusRow then cancelWalk() end
-        furnaceRoute = nil
-        krampusRow.note = "Walk to " .. targetName .. " in Santa's Factory"
-        krampusRow.nextAt = os.clock() + 2
-        krampusRow.preparing = false
-        return false
-    end
-    if movingRow ~= krampusRow or krampusRow.walkTarget ~= targetName or not furnaceRoute then
-        cancelWalk()
-        movingRow = krampusRow
-        krampusRow.moveStartedAt, krampusRow.walkTarget = os.clock(), targetName
-        local center = factoryConfig.FURNACE_AT
-        local outward = (at - center) * Vector3.new(1, 0, 1)
-        local goal = if radius < 10 and outward.Magnitude > 0.1 then at + outward.Unit * 5
-            else Vector3.new(center.X, root.Position.Y, center.Z + 15.5)
-        furnaceRoute, furnaceRouteIndex = makeFurnaceRoute(root.Position, goal), 1
-        furnaceProgressAt, furnaceProgressPosition = os.clock(), root.Position
-    end
-    if os.clock() - krampusRow.moveStartedAt > 25 then
-        cancelWalk()
-        furnaceRoute = nil
-        krampusRow.note, krampusRow.nextAt = "Path blocked. Move closer to the furnace.", os.clock() + 8
-        krampusRow.preparing = false
-        return false
-    end
-    while furnaceRouteIndex < #furnaceRoute
-        and ((root.Position - furnaceRoute[furnaceRouteIndex]) * Vector3.new(1, 0, 1)).Magnitude < 3 do
-        furnaceRouteIndex += 1
-    end
-    if (root.Position - furnaceProgressPosition).Magnitude > 1.5 then
-        furnaceProgressAt, furnaceProgressPosition = os.clock(), root.Position
-    elseif os.clock() - furnaceProgressAt > 1.5 then
-        humanoid.Jump = true
-        furnaceProgressAt = os.clock()
-    end
-    humanoid:MoveTo(furnaceRoute[furnaceRouteIndex])
-    krampusRow.note = "Walking around furnace to " .. targetName .. " (" .. math.ceil(distance) .. " studs)"
-    return false
-end
-local function tryKrampus()
-    if not krampusRow.selected then
-        if movingRow == krampusRow then cancelWalk() end
-        return false
-    end
-    if os.clock() < krampusRow.nextAt then return krampusRow.preparing end
-    bindFactoryPush()
-    local state = pullFactoryState(1)
-    if not alive or not enabled or not krampusRow.selected then return false end
-    if not state or not state.on or not state.open then
-        krampusRow.note, krampusRow.nextAt = "Christmas factory is not available.", os.clock() + 5
-        krampusRow.preparing = false
-        if movingRow == krampusRow then cancelWalk() end
-        return false
-    end
-    if state.fighting and state.fighting ~= false then
-        krampusRow.note = "Waiting for current event fight"
-        return false
-    end
-    local bars, inventory = state.bars or {}, state.parts or {}
-    local required = tonumber(factoryConfig.BAR) or 5
-    local missing = {}
-    local nextPart = nil
-    for _, part in ipairs(factoryConfig.PARTS) do
-        local fill = tonumber(bars[part.id]) or 0
-        local owned = tonumber(inventory[part.id]) or 0
-        if fill + owned < required then
-            table.insert(missing, part.name .. " x" .. tostring(required - fill - owned))
-        end
-        if fill < required and not nextPart then nextPart = part end
-    end
-    if #missing > 0 then
-        krampusRow.note = "Need " .. table.concat(missing, ", ")
-        krampusRow.preparing = false
-        if movingRow == krampusRow then cancelWalk() end
-        return false
-    end
-    krampusRow.preparing = true
-    local at = if nextPart then factoryConfig.TUBES[nextPart.id] else factoryConfig.FURNACE_AT
-    local targetName = if nextPart then nextPart.name .. " tube" else "Spirit Furnace"
-    if not walkToFurnaceTarget(at, targetName, if nextPart then 7 else 18) then
-        return krampusRow.preparing
-    end
-    local remote = factoryRemotes()
-    if not remote then
-        krampusRow.preparing = false
-        krampusRow.nextAt = os.clock() + 5
-        return false
-    end
-    lastAttempt = os.clock()
-    if nextPart then
-        krampusRow.note = "Adding " .. nextPart.name
-        local ok, response = pcall(function() return remote:InvokeServer("add", nextPart.id) end)
-        if not alive then return true end
-        lastFactoryPull = -100
-        if ok and type(response) == "table" and response.ok then
-            if type(response.state) == "table" and response.state.ok then
-                factoryState, lastFactoryPull = response.state, os.clock()
-            end
-            krampusRow.nextAt = os.clock() + eventInterval
-        else
-            krampusRow.note = if ok and type(response) == "table" then tostring(response.err or "Could not add material") else tostring(response)
-            krampusRow.nextAt, krampusRow.preparing = os.clock() + 5, false
-        end
-        return true
-    end
-    pending = krampusRow
-    krampusRow.startedAt = os.clock()
-    krampusRow.killsBefore = tonumber(state.kills) or 0
-    krampusRow.sawFighting = false
-    krampusRow.note = "Summoning Krampus"
-    setMessage(krampusRow.note)
-    local ok, response = pcall(function() return remote:InvokeServer("summon") end)
-    if not alive then return true end
-    lastFactoryPull = -100
-    if ok and type(response) == "table" and response.ok then
-        krampusRow.note = "Summoning / in battle"
-        krampusRow.preparing = false
-        return true
-    end
-    if pending == krampusRow then pending = nil end
-    krampusRow.note = if ok and type(response) == "table" then tostring(response.err or "Summon failed") else tostring(response)
-    krampusRow.nextAt, krampusRow.preparing = os.clock() + 8, false
-    setMessage("Krampus: " .. krampusRow.note)
-    return true
-end
-local function pollKrampusResult()
-    local state = pullFactoryState(0.75)
-    if not state then return end
-    local won = (tonumber(state.kills) or 0) > krampusRow.killsBefore
-    local fighting = state.fighting and state.fighting ~= false
-    if fighting then krampusRow.sawFighting = true end
-    if not won and (not krampusRow.sawFighting or fighting or os.clock() - krampusRow.startedAt < 2) then return end
-    finishKrampus(won)
-end
-
 local function tryBossTicket()
     if not bossTickets.enabled or not enabled or pending or os.clock() < bossTickets.nextAt then return nil end
     local hasSelected = false
@@ -4410,11 +4410,26 @@ local function tryBossTicket()
     return nil
 end
 
+-- The factory worker never owns the world/Sealed battle handle or cooldown clock.
+task.spawn(function()
+    while alive and not Kamio.Unloaded do
+        if event.enabled then
+            setthreadidentity(8)
+            local ok,err=pcall(event.tick)
+            if not ok and alive and not Kamio.Unloaded then
+                eventOption:SetValue(false)
+                event.note="Paused: "..tostring(err)
+                warn("[CC Event Boss] "..tostring(err))
+            end
+        end
+        task.wait(event.nextDelay())
+    end
+end)
+
 local function tickRotation()
     setthreadidentity(8)
     if not enabled then return end
     if pending then
-        if pending.krampus then pollKrampusResult(); if not pending then return end end
         if os.clock() - pending.startedAt > 180 then
             if fightRenderer.HasFight(1) or fightRenderer.HasFight(2) then
                 master:SetValue(false)
@@ -4443,18 +4458,12 @@ local function tickRotation()
         rewards.Close()
         return
     end
-    if movingRow and (not movingRow.selected or not autoWalk) then cancelWalk() end
-    if trySealed() then
-        cancelWalk()
-        return
-    end
-    if tryKrampus() then return end
-    if movingRow == krampusRow then cancelWalk() end
-    local candidate = movingRow
-    for _ = 1, (if candidate then 0 else #rows) do
+    if trySealed() then return end
+    local candidate
+    for _ = 1, #rows do
         cursor = cursor % #rows + 1
         local row = rows[cursor]
-        if row.selected and os.clock() >= row.nextAt and os.clock() >= row.cooldownUntil then
+        if not row.elf and row.selected and os.clock() >= row.nextAt and os.clock() >= row.cooldownUntil then
             candidate = row
             break
         end
@@ -4462,8 +4471,7 @@ local function tickRotation()
     if not candidate then candidate = tryBossTicket() end
     if not candidate or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
-    if os.clock() - lastAttempt < (if row.elf then eventInterval else if bossTickets.enabled then 0.6 else 2) then return end
-    if row.elf then eventFight(row); return end
+    if os.clock() - lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
     pending = row
     row.startedAt = os.clock()
     lastAttempt = os.clock()

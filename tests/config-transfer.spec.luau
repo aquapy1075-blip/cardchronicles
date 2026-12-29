@@ -11,6 +11,7 @@ local function add(id,kind,value,values,multi)
     end}
 end
 add("CCMultiEnabled","Toggle",true)
+add("CCAutoEventBoss","Toggle",false)
 add("CCWeatherWebhookURL","Input","private")
 add("CCWeatherWebhook","Toggle",true)
 add("CCWeatherSort","Dropdown","Luck",{"Luck","Rarity"},false)
@@ -22,15 +23,17 @@ add("CCPotentialCard","Dropdown","hidden")
 add("MenuKeybind","Keybind","RightControl")
 add("TransferJSON","Input","secret")
 local data=T.export(manager)
-assert(#data.objects==7)
+assert(#data.objects==8)
 local list,summary=T.prepare(data,manager)
-assert(#list==7 and summary:find("Auto Boss: ON",1,true))
+assert(#list==8 and summary:find("Auto Boss: ON",1,true) and summary:find("Event Boss: OFF",1,true))
 for _,v in ipairs(list) do
     assert(not v.idx:find("Webhook") and not v.idx:find("Potential") and v.idx~="TransferJSON")
 end
 table.insert(data.objects,{idx="CCWeatherWebhookURL",type="Input",text="override"})
 table.insert(data.objects,{idx="CCWeatherWebhook",type="Toggle",value=false})
-assert(#T.prepare(data,manager)==7)
+table.insert(data.objects,{idx="CCAutoKrampus",type="Toggle",value=true})
+table.insert(data.objects,{idx="CCBoss_Event_mare",type="Toggle",value=true})
+assert(#T.prepare(data,manager)==8)
 local function reject(item) assert(not pcall(T.prepare,{objects={item}},manager)) end
 reject({idx="CCMultiEnabled",type="Toggle",value="true"})
 reject({idx="CCWeatherSort",type="Dropdown",value="missing"})

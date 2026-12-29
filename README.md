@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.31** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.32** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
@@ -17,8 +17,9 @@ The export omits the webhook URL and enable switch, personal history, and queues
 - **Infinite → End Infinite** opens a confirmation showing active Infinite slots and floors. Choose the slot to end or press **Cancel**. Manual end ignores weather and minimum floor. Auto end keeps its own settings.
 
 - **Boss / Border:** select world bosses and their borders.
-- **Event Bosses:** select Yandere Elf, Serial Killer Elf, and Police Chief Elf, with separate borders. Go to Santa's Factory; optional auto walk moves between nearby Elves.
-- **Event Bosses → Auto summon + fight Krampus:** with Auto Boss enabled, prioritize filling the furnace and summoning once the furnace and bag contain 5 of each material. Uses normal materials, preserves wildcard parts, and resumes selected Elf farming after the battle. Auto walk reaches the tubes and furnace when you are nearby. Starts disabled until selected.
+- **Event Bosses → Auto Event Boss** runs independently, alone or alongside **Auto Boss**. Start near the Elves in Santa's Factory with **Auto walk to event bosses** on. The new switch starts off for older configs. Each Elf keeps its own border setting.
+- The event rotation farms Yandere Elf, Serial Killer Elf and Police Chief Elf until your bag holds at least 101 Toy Gears, 101 Ribbon Spools and 101 Royal Seals. It finishes one material before moving to the next and skips materials already at target.
+- At the furnace it summons and fights Krampus repeatedly, using 5 of each material per summon and crediting any progress already in the tubes. With 101 of each and empty tubes, that gives 20 summons. The rotation resumes farming when any material runs short. Wildcards are preserved.
 - Furnace movement follows an outer route around the central tanks before approaching a tube or the summon point.
 - **Controls → Auto Boss:** start or stop the selected rotation.
 - **Controls → Auto use boss cooldown tickets:** opt-in spending for selected world bosses while Auto Boss is running. Tries ready bosses first; when none is ready, validates cooldown and ticket balance with the server before redeeming one ticket for an eligible boss. Excludes Sealed, event bosses, and unselected bosses. Saves the toggle with account config; defaults OFF. Shows confirmed tickets used this session and last known balance. With ticket use enabled, world bosses wait only 0.6 seconds after a result before checking native fight readiness again. Confirmed redemptions do not keep the failure backoff; unconfirmed redemptions still back off for 30 seconds.
@@ -48,7 +49,7 @@ The export omits the webhook URL and enable switch, personal history, and queues
 - Settings save automatically after changes, including both weather multi-selects and Auto Boss ON/OFF. Re-executing restores the latest saved state. Config loading applies weather sorting before weather selections and restores Auto Boss last.
 - Tap or click **CC** on the left to show or hide the menu. Drag it with a finger or mouse to reposition it. The default keyboard shortcut is **Right Ctrl**.
 
-The event fight interval defaults to 0.6 seconds and can be adjusted in Event Bosses. Server cooldowns, unlocks, proximity requirements, and battle slots still apply.
+**Event retry delay (seconds)** defaults to 0.3 after a confirmed fight. Existing configs keep their saved delay. Server cooldowns, unlocks, proximity requirements, and battle slots still apply.
 
 Dungeon verification: policy and runtime tests cover draft/team decisions, support attachment, a complete simulated three-stage daily run, boss-loss retry, simulated Endless entry into stages 4/5, threshold endings, history export, response-loss reconciliation and protected restarts. Live client build 6879 loaded v1.5 without console errors; enabling protection with two daily attempts left performed zero dungeon actions and preserved both attempts. Full battles, real support application, live boss results and a completed real run have **not** been verified end to end. An idle/protected check is not a full-run FPS benchmark.
 

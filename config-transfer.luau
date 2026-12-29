@@ -61,8 +61,8 @@ function T.prepare(data, manager)
         if not seen[id] then return "unchanged" end
         return if seen[id].value then "ON" else "OFF"
     end
-    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
-        #objects, flag("CCMultiEnabled"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
+    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
+        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
         flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"))
 end
 
