@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.34** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.35** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
@@ -20,7 +20,7 @@ The export omits the webhook URL and enable switch, personal history, and queues
 - **Event Bosses → Auto Event Boss** runs independently, alone or alongside **Auto Boss**. Start near the Elves in Santa's Factory with **Auto walk to event bosses** on. The new switch starts off for older configs. Each Elf keeps its own border setting.
 - The event rotation farms Yandere Elf, Serial Killer Elf and Police Chief Elf until your bag holds at least 101 Toy Gears, 101 Ribbon Spools and 101 Royal Seals. It finishes one material before moving to the next and skips materials already at target.
 - At the furnace it summons and fights Krampus repeatedly, using 5 of each material per summon and crediting any progress already in the tubes. With 101 of each and empty tubes, that gives 20 summons. The rotation resumes farming when any material runs short. Wildcards are preserved.
-- Furnace movement follows an outer route around the central tanks before approaching a tube or the summon point.
+- Elf movement uses Roblox pathfinding to reach the nearest aisle beside the ribbon looms. If a route is blocked or the character stops making progress for 1.15 seconds, the script tries the other aisle. It stops walking once the Elf is within fight range. Furnace movement follows an outer route around the central tanks.
 - **Controls → Auto Boss:** start or stop the selected rotation.
 - **Controls → Auto use boss cooldown tickets:** opt-in spending for selected world bosses while Auto Boss is running. Tries ready bosses first; when none is ready, validates cooldown and ticket balance with the server before redeeming one ticket for an eligible boss. Excludes Sealed, event bosses, and unselected bosses. Saves the toggle with account config; defaults OFF. Shows confirmed tickets used this session and last known balance. With ticket use enabled, world bosses wait only 0.6 seconds after a result before checking native fight readiness again. Confirmed redemptions do not keep the failure backoff; unconfirmed redemptions still back off for 30 seconds.
 - **Sealed Boss → Auto Sealed Boss / Smart Mode:** Sealed Trial takes priority over world bosses when ready. Smart Mode starts in Challenge, including at newly unlocked borders. After two Challenge losses it farms that border normally; after two normal losses it falls back one border and stays there. Farm cooldown does not block eligible Challenge attempts; any explicit server rejection is respected. Confirmed wins update the local progress display and next-border selection. Histories are saved per account and boss. Use Reset Smart history after improving your team to retry. Hidden Boss automation is not included yet.
