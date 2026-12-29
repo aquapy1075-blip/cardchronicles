@@ -353,4 +353,16 @@ pair.run.deck[2].dead=true
 pair.run.reviveLeft=1
 check(P.plan(pair,{},defs,cfg,{}).args[1].option=="revive","Rescue a short lineup first")
 check(P.pick({offers={1,20}},{deck={card(13),card(9),card(3)}},defs,{},false).option==2,"Two carries favor a second distinct helper")
+defs[992]={name="Cosmic Entity",type="Attack"}
+local cosmic=base()
+cosmic.run={stage=1,pendingReward=true,deck={card(13),card(992),card(1)},supDeck={card(4)}}
+check(P.pick({offers={3,992,13}},{deck={card(1)}},defs,{},false).option==2,"Take first Cosmic over rear helper")
+check(P.pick({offers={3,992}},{deck={card(992)}},defs,{},false).option==1,"No forced duplicate Cosmic")
+check(P.plan(cosmic,{},defs,cfg,{}).args[1].target==2,"Cosmic before Noir")
+local lead=P.team(cosmic.run,defs,{},true)
+check(lead.atk[1]==2 and lead.sup[1]==1,"Equal border and HP: Witch on Cosmic")
+cosmic.run.deck[2].border="Chronicle"
+check(P.plan(cosmic,{},defs,cfg,{}).args[1].target==1,"Noir after Cosmic")
+table.insert(cosmic.run.deck,card(992))
+check(P.plan(cosmic,{},defs,cfg,{}).args[1].target==1,"Noir before a second Cosmic")
 print('PASS: '..passed..' dungeon policy checks')

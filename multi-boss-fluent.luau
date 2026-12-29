@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.30"
+local SCRIPT_VERSION = "1.31"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1864,7 +1864,7 @@ local carryRatings = { ["Chimera King"] = 310, ["The Struggler"] = 305,
     ["White Reaper"] = 324, ["Slime God"] = 305, ["Lost From Light"] = 300,
     ["Lord of Mysteries"] = 276, ["Monkey King"] = 295, ["Hunter Chairman"] = 278,
     ["Planet Devourer"] = 252, ["The Dealer"] = 250, ["Strongest Man"] = 245,
-    ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 290,
+    ["The First Emperor"] = 303, ["Divine General"] = 309, ["State Alchemists"] = 292, ["Cosmic Entity"] = 330,
     ["God of Geo"] = 282, ["The Visionary"] = 275, ["Noir"] = 270,
     ["Fire Fist"] = 280, -- Entei: entry burst, burn and conditional follow-up.
     ["Rank 1 Hero"] = 288, ["Shining One"] = 271, ["Ice Queen"] = 256,
@@ -2235,6 +2235,12 @@ function P.pick(offer, run, defs, opts, support, previous)
             if P.rear(c, defs) then helpers += 1 else attackers += 1 end
         end
     end
+    local needCosmic = not support
+    if needCosmic then
+        for _, c in ipairs(deck) do
+            if P.definition(c,defs).name=="Cosmic Entity" then needCosmic=false; break end
+        end
+    end
     local needRear = not support and attackers > 0 and helpers < (opts.rearSlots or 1)
     local buildRear = not support and not opts.rearSlots and attackers >= 2 and helpers < 3
     local needCarry = not support and attackers == 0
@@ -2245,6 +2251,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         end
     end
     local neededIdx, neededScore, neededCard
+    local cosmicIdx, cosmicScore, cosmicCard
     local bestIdx, bestScore, bestCard
     for i, raw in ipairs(offer.offers or {}) do
         local card = if type(raw) == "table" then table.clone(raw) else {id = raw}
@@ -2256,10 +2263,14 @@ function P.pick(offer, run, defs, opts, support, previous)
             for _,owned in ipairs(deck) do if owned.id==card.id then duplicate=true; break end end
             if not duplicate then score+=65 end
         end
+        if needCosmic and P.definition(card,defs).name=="Cosmic Entity" and (not cosmicScore or score>cosmicScore) then
+            cosmicIdx, cosmicScore, cosmicCard = i, score, card
+        end
         if not bestScore or score > bestScore then bestIdx, bestScore, bestCard = i, score, card end
         if ((needWitch and P.definition(card,defs).name=="Witch of Envy") or (needRear and P.rear(card, defs)) or (needCarry and not P.rear(card, defs)))
             and (not neededScore or score > neededScore) then neededIdx, neededScore, neededCard = i, score, card end
     end
+    if cosmicIdx then neededIdx, neededScore, neededCard = cosmicIdx, cosmicScore, cosmicCard end
     if neededIdx then bestIdx, bestScore, bestCard = neededIdx, neededScore, neededCard end
     if not bestIdx then return nil, "No readable card offers" end
     local payload = {offerId = offer.offerId, option = bestIdx}
@@ -2283,7 +2294,7 @@ function P.pick(offer, run, defs, opts, support, previous)
             and run.pendingHand == offer and not (run.draft and (run.draft.remaining or 0) > 0)
         local replace, lowest
         for i, c in ipairs(deck) do
-            if protected[i] then continue end
+            if protected[i] or (not support and P.definition(c,defs).name=="Cosmic Entity") then continue end
             local swapHelper = P.rear(c, defs) and P.rear(bestCard, defs)
             if support or (P.border(c) == 0 and (not P.rear(c, defs) or swapHelper)) then
                 local score = P.score(c, defs, opts)
@@ -2299,7 +2310,7 @@ function P.pick(offer, run, defs, opts, support, previous)
         end
         payload.replaceIdx = replace
     end
-    return payload, (if neededIdx then if needWitch then "Pick carry support: " elseif needRear then "Fill rear helper slot: " else "Fill carry slot: " else "Pick ")
+    return payload, (if cosmicIdx then "Pick primary carry: " elseif neededIdx then if needWitch then "Pick carry support: " elseif needRear then "Fill rear helper slot: " else "Fill carry slot: " else "Pick ")
         .. tostring(P.definition(bestCard, defs).name or bestCard.id)
         .. " | ability / border / team role"
 end
@@ -2517,10 +2528,16 @@ function P.plan(state, opts, defs, config, memory)
                 end
             end
         end
-        local target, highest
+        local target, highest, noir, cosmic
+        local cosmicBorder = -1
         for i, c in ipairs(run.deck or {}) do
-            if not c.dead and (c.hp or 1) > 0 and P.border(c) < cap then
-                if P.definition(c, defs).name == "Noir" then target = i; break end
+            if not c.dead and (c.hp or 1) > 0 then
+                local name = P.definition(c, defs).name
+                if name == "Cosmic Entity" and P.border(c)>cosmicBorder then
+                    cosmic, cosmicBorder = i, P.border(c)
+                end
+                if P.border(c)>=cap then continue end
+                if name == "Noir" then noir = i end
                 local score = abilityScore(c, defs)
                 if P.rear(c, defs) or retreatOpener(c,defs) then
                     score *= 0.35
@@ -2531,6 +2548,7 @@ function P.plan(state, opts, defs, config, memory)
                 if not highest or score > highest then target, highest = i, score end
             end
         end
+        target = (cosmicBorder < cap and cosmic) or noir or target
         local name = target and P.definition(run.deck[target], defs).name
         return action("DungeonRewardPick", {{option = "upgrade", target = target}}, "Upgrade " .. (name or "available card"))
     end
