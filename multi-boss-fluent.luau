@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.33"
+local SCRIPT_VERSION = "1.34"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1434,7 +1434,7 @@ giftTypeOption:OnChanged(function(value)
 end)
 local pickupOption = giftsTab:AddToggle("CCAutoGiftPickup", {
     Title="Auto pick up gifts", Default=false,
-    Description="Walk to the nearest selected present in Winter Wonderland. Works with ESP off. Check your filter first."
+    Description="Teleport beside a selected gift in Winter Wonderland and return after pickup. Works with ESP off. Check your filter first."
 })
 local pickupSummary = giftsTab:AddParagraph({Title="Gift pickup",Content="Off"})
 local giftTracerOption = giftsTab:AddToggle("CCGiftTracers", {Title = "Show tracers", Default = true})
@@ -1480,80 +1480,54 @@ end
 do
     local create = (function()
 -- BEGIN GIFT PICKUP
--- Only the current detour owns movement. Re-read the selected types and live
--- prompts before each step, including after a yielding path computation.
+-- A trip owns a single prompt and a single character. Never restore an old
+-- position onto a respawned character or after travelling to another map.
 return function(ctx)
     local pickup={enabled=false,busy=false,note="Off"}
     local ignored=setmetatable({},{__mode="k"})
-    local target, owner, anchor, route, held, releaseAt, confirmBy
+    local target,owner,home,landing,arriveAt,held,releaseAt,confirmBy
     local function release()
         if held then pcall(ctx.release,held); held=nil end
     end
-    local function clearGoal()
-        release()
-        if route and owner then ctx.stop(owner) end
-        target,route,confirmBy=nil,nil,nil
-    end
     function pickup.cancel(note)
-        clearGoal()
-        owner,anchor=nil,nil
+        release()
+        local origin,actor,at=home,owner,landing
+        target,owner,home,landing,arriveAt,confirmBy=nil,nil,nil,nil,nil,nil
         pickup.busy=false
         pickup.note=note or "Off"
+        if not origin then return end
+        local current,pos=ctx.avatar()
+        if current~=actor or not ctx.inWinter(pos) or ctx.distance(pos,at)>12 then return end
+        local ok,restored=pcall(ctx.pivot,actor,origin)
+        if not ok or not restored then pickup.note="Could not return to the starting spot" end
     end
     function pickup.enable(on)
         pickup.enabled=on
         pickup.cancel(if on then "Looking for selected gifts" else "Off")
     end
-    local function walk(pos,goal,now)
-        if not route or ctx.distance(goal,route.goal)>4 then
-            route={goal=goal,started=now,progress=pos,last=now,failures=0}
-        end
-        local r=route
-        if ctx.distance(pos,r.progress)>2 then
-            r.progress,r.last=pos,now
-        elseif now-r.last>1.8 then
-            r.failures+=1
-            r.points,r.last=nil,now
-        end
-        if r.failures>=3 or now-r.started>45 then return false end
-        if not r.points then
-            local ok,points=pcall(ctx.path,pos,goal)
-            if route~=r then return true end
-            r.points=if ok and points then points else {}
-            r.index,r.nextMove=1,0
-            return true
-        end
-        local point=r.points[r.index]
-        local jump=false
-        while point and ctx.atWaypoint(pos,point.Position) do
-            jump=jump or point.jump
-            r.index+=1
-            r.nextMove=0
-            point=r.points[r.index]
-        end
-        if now>=r.nextMove then
-            ctx.move(owner,if point then point.Position else goal,
-                jump or (point and point.jump) or (r.failures>0 and r.nextMove==0))
-            r.nextMove=now+0.5
-        end
-        return true
+    local function defer(g,now,reason)
+        ignored[g.key]=now+20
+        pickup.cancel(reason)
     end
     function pickup.tick()
         if not pickup.enabled then return end
         local selected=ctx.selected()
         if not next(selected) then pickup.cancel("Select gift types first"); return end
-        local actor,pos=ctx.avatar()
+        local actor,pos,frame=ctx.avatar()
         if not actor or (owner and actor~=owner) then pickup.cancel("Waiting for character"); return end
         if not ctx.inWinter(pos) then pickup.cancel("Go to Winter Wonderland"); return end
         local now=ctx.clock()
+        if landing and ctx.distance(pos,landing)>12 then
+            defer(target,now,"Position changed. Pickup cancelled.")
+            return
+        end
         local current,nearest,best,delayed
         for _,g in ipairs(ctx.gifts()) do
             if selected[g.kind] and ctx.inWinter(g.pos) then
                 local distance=ctx.distance(pos,g.pos)
-                if distance<=ctx.range() then
-                    if target and target.key==g.key and target.prompt==g.prompt and target.kind==g.kind then
-                        current=g
-                    end
+                if target and target.key==g.key and target.prompt==g.prompt and target.kind==g.kind then
+                    current=g
+                elseif not target and distance<=ctx.range() then
                     if (ignored[g.key] or 0)>now then delayed=true
                     elseif g.enabled and (not best or distance<best) then
                         nearest,best=g,distance
@@ -1561,44 +1535,45 @@ return function(ctx)
                 end
             end
         end
-        if target and not current then clearGoal() end
-        if current and confirmBy then
-            if held and now>=releaseAt then release() end
-            if now<confirmBy then return end
-            ignored[current.key]=now+20
-            clearGoal()
-            pickup.note="Pickup unconfirmed. Check bag space or daily limit."
+        if target and not current then
+            pickup.cancel(if home then "Returning to starting spot" else "Checking for more gifts")
             return
         end
-        if current and not current.enabled then clearGoal(); current=nil end
+        if confirmBy then
+            if held and now>=releaseAt then release() end
+            if now>=confirmBy then defer(current,now,"Pickup unconfirmed. Check bag space or daily limit.") end
+            return
+        end
         local g=current or nearest
         if not g then
-            if anchor and ctx.returnToFactory() and ctx.distance(pos,anchor)>6 then
-                pickup.note="Returning to the factory"
-                if not walk(pos,anchor,now) then pickup.cancel("Return path blocked") end
+            pickup.note=if delayed then "Waiting to retry selected gifts" else "Waiting for selected gifts"
+            return
+        end
+        local distance=ctx.distance(pos,g.pos)
+        if not target then
+            local spot
+            if distance>g.radius*0.95 then
+                spot=ctx.landing(actor,g)
+                if not spot or not ctx.inWinter(spot.Position) or ctx.distance(spot.Position,g.pos)>g.radius*0.95 then
+                    defer(g,now,"No clear landing beside "..g.kind.." Present")
+                    return
+                end
+            end
+            ctx.takeWalk()
+            pickup.busy,owner,target=true,actor,table.clone(g)
+            if spot then
+                home,landing,arriveAt=frame,spot.Position,now+0.2
+                pickup.note="Teleporting to "..g.kind.." Present"
+                if not ctx.pivot(actor,spot) then defer(g,now,"Teleport unavailable") end
                 return
             end
-            pickup.cancel(if delayed then "Retrying later. Check path, bag or daily limit." else "Waiting for selected gifts")
+        end
+        -- Only interact with the original prompt after arriving in its normal range.
+        if arriveAt and now<arriveAt then return end
+        if not g.enabled or distance>g.radius then
+            if not arriveAt or now>=arriveAt+1 then defer(g,now,"Pickup prompt unavailable") end
             return
         end
-        if not pickup.busy then
-            ctx.takeWalk()
-            pickup.busy,owner=true,actor
-            if ctx.returnToFactory() and ctx.nearFactory(pos) then anchor=pos end
-        end
-        if not target then clearGoal() end
-        target=g
-        local distance=ctx.distance(pos,g.pos)
-        if distance>math.min(7,g.radius*0.85) then
-            pickup.note=string.format("Walking to %s Present (%d studs)",g.kind,math.ceil(distance))
-            if not walk(pos,g.pos,now) then
-                ignored[g.key]=now+25
-                clearGoal()
-                pickup.note="Path blocked. Trying other gifts."
-            end
-            return
-        end
-        if route then ctx.stop(owner); route=nil end
         pickup.note="Picking up "..g.kind.." Present"
         local duration=math.max(g.duration+0.08,0.12)
         held,releaseAt,confirmBy=g.prompt,now+duration,now+duration+2.5
@@ -1608,7 +1583,6 @@ return function(ctx)
 end
 -- END GIFT PICKUP
     end)()
-    local paths=game:GetService("PathfindingService")
     local function inWinter(pos)
         local low,high=christmasConfig.MAP_MIN,christmasConfig.MAP_MAX
         return pos.X>=low.X and pos.X<=high.X and pos.Y>=low.Y and pos.Y<=high.Y
@@ -1634,42 +1608,51 @@ end
         end
         return result
     end
+    local function landing(h,g)
+        local root=h.RootPart
+        if not root then return nil end
+        local ray,box=RaycastParams.new(),OverlapParams.new()
+        for _,params in ipairs({ray,box}) do
+            params.FilterType=Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances={h.Parent}
+            params.RespectCanCollide=true
+        end
+        box.MaxParts=1
+        local leg=h.Parent:FindFirstChild("Left Leg")
+        local height=root.Size.Y/2+h.HipHeight+(if leg and leg:IsA("BasePart") then leg.Size.Y else 0)
+        local offset=math.min(4,g.radius*0.7)
+        -- Look for a clear, supported spot beside the present, never on top of it.
+        for i=0,7 do
+            local angle=i*math.pi/4
+            local from=g.pos+Vector3.new(math.cos(angle)*offset,4,math.sin(angle)*offset)
+            local hit=workspace:Raycast(from,Vector3.new(0,-10,0),ray)
+            if not hit or hit.Normal.Y<0.7 or hit.Position.Y>g.pos.Y+1.5
+                or hit.Instance==g.key or hit.Instance:IsDescendantOf(g.key) then continue end
+            local at=hit.Position+Vector3.new(0,height+0.15,0)
+            if not inWinter(at) or (at-g.pos).Magnitude>g.radius*0.95 then continue end
+            local facing=CFrame.lookAt(at,Vector3.new(g.pos.X,at.Y,g.pos.Z))
+            if #workspace:GetPartBoundsInBox(facing,Vector3.new(3,4.5,2.5),box)==0 then return facing end
+        end
+    end
     giftPickup=create({
         clock=os.clock, gifts=gifts, inWinter=inWinter, takeWalk=cancelWalk,
-        returnToFactory=function() return event.enabled and autoWalk end,
-        nearFactory=function(pos) return (pos-factoryConfig.FURNACE_AT).Magnitude<160 end,
+        landing=landing,
         range=function() return espRange end,
         selected=function() return selectedGiftTypes end,
         avatar=function()
             local char=player.Character
             local h=char and char:FindFirstChildOfClass("Humanoid")
             local root=char and char:FindFirstChild("HumanoidRootPart")
-            if h and root and h.Health>0 and not h.Sit then return h,root.Position end
+            if h and root and h.Health>0 and not h.Sit then return h,root.Position,root.CFrame end
         end,
         distance=function(a,b) return (a-b).Magnitude end,
-        atWaypoint=function(pos,goal)
-            -- Waypoints are on the floor. The character root is several studs higher.
-            local offset=pos-goal
-            return math.abs(offset.Y)<5.5 and offset.X*offset.X+offset.Z*offset.Z<6.25
-        end,
-        path=function(from,goal)
-            local path=paths:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=5})
-            local steps={}
-            local ok=pcall(function() path:ComputeAsync(from,goal) end)
-            if ok and path.Status==Enum.PathStatus.Success then
-                for _,point in ipairs(path:GetWaypoints()) do
-                    table.insert(steps,{Position=point.Position,jump=point.Action==Enum.PathWaypointAction.Jump})
-                end
-            end
-            path:Destroy()
-            return steps
-        end,
-        move=function(h,pos,jump)
-            if jump then h.Jump=true end
-            h:MoveTo(pos)
-        end,
-        stop=function(h)
-            if h.Parent and h.Parent==player.Character and h.RootPart then h:MoveTo(h.RootPart.Position) end
+        pivot=function(h,frame)
+            local char,root=h.Parent,h.RootPart
+            if not char or char~=player.Character or not root or h.Health<=0 or h.Sit then return false end
+            local offset=root.CFrame:ToObjectSpace(char:GetPivot())
+            h:Move(Vector3.zero)
+            char:PivotTo(frame*offset)
+            return true
         end,
         press=function(p) p:InputHoldBegin() end,
         release=function(p) if p.Parent then p:InputHoldEnd() end end
