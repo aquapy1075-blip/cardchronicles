@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.37** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.38** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -18,7 +18,7 @@ The export omits the webhook URL and enable switch, personal history, and queues
 
 - **Infinite → End Infinite** opens a confirmation showing active Infinite slots and floors. Choose the slot to end or press **Cancel**. Manual end ignores weather and minimum floor. Auto end keeps its own settings.
 
-- **Boss / Border:** select world bosses and their borders.
+- **Boss / Border** lets you select Story bosses and their borders. Turn on **Auto Boss** and **Auto Event Boss** together to farm events during Story cooldowns. A ready Story boss gets the next available start before an event retry. With a second free slot, the other fight can start once the first start is confirmed. Active fights continue uninterrupted.
 - **Event Bosses → Auto Event Boss** runs independently, alone or alongside **Auto Boss**. Start near the Elves in Santa's Factory with **Auto walk to event bosses** on. The new switch starts off for older configs. Each Elf keeps its own border setting.
 - The event rotation farms Yandere Elf, Serial Killer Elf and Police Chief Elf until your bag holds at least 101 Toy Gears, 101 Ribbon Spools and 101 Royal Seals. It finishes one material before moving to the next and skips materials already at target.
 - At the furnace it summons and fights Krampus repeatedly, using 5 of each material per summon and crediting any progress already in the tubes. With 101 of each and empty tubes, that gives 20 summons. The rotation resumes farming when any material runs short. Wildcards are preserved.

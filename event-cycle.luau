@@ -85,15 +85,17 @@ return function(ctx)
     end
     local function start(row,s,tier)
         local token=revision
-        if not ctx.canFight() then waitFor("Waiting for an available battle slot",0.2); return end
+        local free,reason=ctx.canFight()
+        if not free then waitFor(reason or "Waiting for an available battle slot",0.2); return end
         if token~=revision or not ctx.live() then return end
-        local fight={row=row,tier=tier,krampus=row.krampus,started=clock(),kills=tonumber(s.kills) or 0}
+        local fight={row=row,tier=tier,krampus=row.krampus,started=clock(),starting=true,kills=tonumber(s.kills) or 0}
         cycle.pending=fight
         row.note="Starting"
         cycle.note="Starting "..row.name
-        local result,reason,retry
+        local result,retry
         if fight.krampus then result,reason,retry=request("summon")
         else result,reason,retry=request("fight",row.elf,tier,false) end
+        fight.starting=false
         -- A fast result can arrive before InvokeServer returns.
         if cycle.pending~=fight then return end
         if not result then

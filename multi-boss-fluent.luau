@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.37"
+local SCRIPT_VERSION = "1.38"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -793,7 +793,7 @@ task.spawn(function()
 end)
 main:AddParagraph({
     Title = "Boss rotation",
-    Content = "1. Select bosses in Boss / Border or Sealed Boss.\n2. Enable Auto Boss.\nBosses on cooldown are skipped. Event Bosses has its own toggle.\nDefault menu key: Right Ctrl. Change it in Settings."
+    Content = "1. Select bosses in Boss / Border or Sealed Boss.\n2. Enable Auto Boss.\nAuto Event Boss can run alongside it. A ready Story Boss gets the next slot before an event retry.\nDefault menu key: Right Ctrl. Change it in Settings."
 })
 local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
 
@@ -936,6 +936,24 @@ sealedTab:AddButton({Title = "Reset Smart history", Callback = function()
 end})
 
 local elfNavigation
+local function storyReady(row,now)
+    return not row.elf and row.selected and now>=row.nextAt and now>=row.cooldownUntil
+end
+local function eventSlot()
+    if not notifications.CanStartFight() then return false end
+    -- Yield only the next start. Confirmed fights may coexist in separate slots.
+    if pending then
+        if pending.starting then return false,"Waiting for boss start confirmation" end
+        return true
+    end
+    local now=os.clock()
+    if enabled and now-lastFinished>=finishDelay and now-lastAttempt>=(if bossTickets.enabled then 0.6 else 2) then
+        for _,row in ipairs(rows) do
+            if storyReady(row,now) then return false,"Next slot: "..row.name end
+        end
+    end
+    return true
+end
 local function cancelWalk()
     if elfNavigation then elfNavigation.reset() end
     if not movingRow then return end
@@ -1035,15 +1053,17 @@ return function(ctx)
     end
     local function start(row,s,tier)
         local token=revision
-        if not ctx.canFight() then waitFor("Waiting for an available battle slot",0.2); return end
+        local free,reason=ctx.canFight()
+        if not free then waitFor(reason or "Waiting for an available battle slot",0.2); return end
         if token~=revision or not ctx.live() then return end
-        local fight={row=row,tier=tier,krampus=row.krampus,started=clock(),kills=tonumber(s.kills) or 0}
+        local fight={row=row,tier=tier,krampus=row.krampus,started=clock(),starting=true,kills=tonumber(s.kills) or 0}
         cycle.pending=fight
         row.note="Starting"
         cycle.note="Starting "..row.name
-        local result,reason,retry
+        local result,retry
         if fight.krampus then result,reason,retry=request("summon")
         else result,reason,retry=request("fight",row.elf,tier,false) end
+        fight.starting=false
         -- A fast result can arrive before InvokeServer returns.
         if cycle.pending~=fight then return end
         if not result then
@@ -1403,7 +1423,7 @@ end
         live=function() return alive and not Kamio.Unloaded end,
         available=available,
         request=function(...) return remote:InvokeServer(...) end,
-        canFight=notifications.CanStartFight,
+        canFight=eventSlot,
         walkElf=walkElf, walkFurnace=walkToFurnaceTarget, stopWalk=cancelWalk,
         distance=function(at)
             local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
@@ -4674,12 +4694,14 @@ local function trySealed()
         index = action.index, smart = sealed.smart, startedAt = os.clock(),
         clearsAtStart = tonumber((data.progress.clears or {})[action.border]) or 0}
     pending = fight
+    fight.starting=true
     lastAttempt = os.clock()
     sealed.note = "Starting " .. action.border .. (if action.challenge then " Challenge" else " farm")
     setMessage("Sealed: " .. data.displayName .. " - " .. sealed.note)
     local ok, response = pcall(function()
         return packets.UnsealedTrialFightAttempt:Fire(action.border, action.challenge)
     end)
+    fight.starting=false
     if not alive then return true end
     if pending ~= fight then return true end
     if ok and type(response) == "table" and response.ok == true then
@@ -4794,6 +4816,7 @@ local function tryBossTicket()
             for _, option in ipairs(if type(data.options) == "table" then data.options else {}) do
                 if option.kind == "boss" and option.key == row.folder and (tonumber(option.remaining) or 0) > 0 then
                     if not alive or Kamio.Unloaded or not enabled or not bossTickets.enabled or pending
+                        or (event.pending and event.pending.starting)
                         or not row.selected or not notifications.CanStartFight() then return nil end
                     bossTickets.nextAt = os.clock() + 30
                     local redeemed, result = pcall(function()
@@ -4887,6 +4910,7 @@ local function tickRotation()
         return
     end
     if os.clock() - lastFinished < finishDelay then return end
+    if event.pending and event.pending.starting then return end
     if not notifications.CanStartFight() then return end
     if rewards.IsOpen and rewards.IsOpen() then
         rewards.Close()
@@ -4897,23 +4921,26 @@ local function tickRotation()
     for _ = 1, #rows do
         cursor = cursor % #rows + 1
         local row = rows[cursor]
-        if not row.elf and row.selected and os.clock() >= row.nextAt and os.clock() >= row.cooldownUntil then
+        if storyReady(row,os.clock()) then
             candidate = row
             break
         end
     end
     if not candidate then candidate = tryBossTicket() end
+    if event.pending and event.pending.starting then return end
     if not candidate or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
     if os.clock() - lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
     pending = row
+    row.starting=true
     row.startedAt = os.clock()
     lastAttempt = os.clock()
     setMessage("Starting " .. row.name .. " [" .. row.border .. "]")
     local ok, response = pcall(function()
         return packets.BossFightAttempt:Fire(row.folder, row.border)
     end)
-    if not alive then return end
+    row.starting=false
+    if not alive or pending~=row then return end
     if ok and type(response) == "table" and response.ok == true then
         row.note = "In battle"
         return
