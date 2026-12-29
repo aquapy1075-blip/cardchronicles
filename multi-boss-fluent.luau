@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.36"
+local SCRIPT_VERSION = "1.37"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2528,8 +2528,8 @@ local rearRatings = { ["Storm Dragon"] = 265, ["Child of War"] = 268, ["Team Sev
     ["Desert Warlord"] = 318, ["Fairy Queen"] = 282, ["Partner Killer"] = 276,
     ["Japan's Defense"] = 280, ["Guardian Of Secrets"] = 305, ["Mother Shadow"] = 270,
     ["Celeb 17"] = 245, ["Celeb 17 (Unsealed)"] = 245 }
-local supportRatings = { ["Spirit Fox"] = 292, ["Mysterious Elixir"] = 235,
-    ["Raccoon"] = 215, ["Holy Sword"] = 185, ["Death Surgeon"] = 160, ["Alchemy Circle"] = 95, ["Witch of Envy"] = 310, ["Magic Library"] = 295,
+local supportRatings = { ["Mysterious Elixir"] = 235,
+    ["Raccoon"] = 215, ["Holy Sword"] = 185, ["Death Surgeon"] = 160, ["Witch of Envy"] = 310, ["Magic Library"] = 295,
     ["Ninja Mice"] = 280, ["Cavalry Captain"] = 265, ["Calligraphy Brush"] = 250 }
 local function norm(s) return tostring(s or ""):lower():gsub("^%s+", ""):gsub("%s+$", "") end
 function P.recordBattleResult(history, battle, won)
@@ -2553,6 +2553,28 @@ end
 function P.definition(card, defs)
     if type(card) ~= "table" then card = {id = card} end
     return defs[tonumber(card.id)] or defs[tostring(card.id)] or card
+end
+-- Exclude team bleed, hits redirected onto allies and supports that charge
+-- the attached attacker HP. Self-only costs and stat transfers remain eligible.
+local allyCosts={
+    [1000000137]="Vampire Woman", [1000000341]="Vampire Woman (Unsealed)",
+    [1000000089]="White Falcon", [1000000266]="White Falcon (Unsealed)",
+    [1000000083]="Chimera Puppeteer",
+    [1000000908]="Spirit Fox", [1000000060]="Alchemy Circle",
+}
+local excludedNames={}
+for _,name in pairs(allyCosts) do excludedNames[norm(name)]=true end
+local function excluded(card,defs)
+    local id=tonumber(if type(card)=="table" then card.id else card)
+    if allyCosts[id] then return true end
+    return excludedNames[norm(P.definition(card,defs or {}).name)]==true
+end
+local function usableSupportCount(run,defs)
+    local count=0
+    for _,c in ipairs(run.supDeck or {}) do
+        if not excluded(c,defs) and (type(c)~="table" or not c.dead) then count+=1 end
+    end
+    return count
 end
 local function retreatOpener(card, defs)
     local d = P.definition(card, defs)
@@ -2607,6 +2629,7 @@ local function abilityScore(card, defs)
     return score
 end
 function P.score(card, defs, opts, deck, includeHP)
+    if excluded(card,defs) then return -1 end
     local helper = P.rear(card, defs)
     local score = abilityScore(card, defs) * (1 + P.border(card) * 0.15)
     if includeHP then
@@ -2656,7 +2679,7 @@ function P.fateScores(defs, config)
         for _, id in ipairs(ids) do
             local card = {id = id}
             local d = P.definition(card,defs)
-            if d.name and not (config.POOL_EXCLUDE_NAMES or {})[d.name] then
+            if d.name and not excluded(card,defs) and not (config.POOL_EXCLUDE_NAMES or {})[d.name] then
                 table.insert(values, P.score(card, defs, {}))
             end
         end
@@ -2688,7 +2711,7 @@ function P.team(run, defs, opts, boss, previous, losses)
     local retries = if late then (losses or 0) else 0
     local combat, rear, supports = {}, {}, {}
     for i, c in ipairs(run.deck or {}) do
-        if c.dead ~= true and (tonumber(c.hp) or 1) > 0 then
+        if not excluded(c,defs) and c.dead ~= true and (tonumber(c.hp) or 1) > 0 then
             local list = if P.rear(c, defs) then rear else combat
             table.insert(list, {i = i, c = c, score = P.score(c, defs, opts, nil, true)})
         end
@@ -2787,7 +2810,7 @@ function P.team(run, defs, opts, boss, previous, losses)
         end
     end
     for i, c in ipairs(run.supDeck or {}) do
-        if c.dead ~= true then table.insert(supports, {i = i, score = P.score(c, defs, opts)}) end
+        if not excluded(c,defs) and c.dead ~= true then table.insert(supports, {i = i, score = P.score(c, defs, opts)}) end
     end
     -- Reserve the best Witch even when a higher-border support would displace it.
     table.sort(supports, best)
@@ -2845,27 +2868,6 @@ function P.team(run, defs, opts, boss, previous, losses)
             end
         end
     end
-    if retries > 0 and carry then
-        -- Spirit Fox costs 20% max HP on entry. On retries, let a healthy
-        -- attacker pay instead of an injured carry when we have another support.
-        local attached = payload.sup[carry]
-        if attached and (targets[1].c.hp or 1) < 0.75
-            and P.definition(run.supDeck[attached], defs).name == "Spirit Fox" then
-            local donor, recipient
-            for i = 2, #targets do
-                local target = targets[i]
-                local slot = table.find(payload.atk, target.i)
-                local idx = payload.sup[slot]
-                if idx and not donor and P.definition(run.supDeck[idx], defs).name ~= "Spirit Fox" then donor = slot end
-                if not recipient and (target.c.hp or 1) >= 0.9 and not P.rear(target.c, defs) then recipient = slot end
-            end
-            if recipient and donor then
-                payload.sup[carry] = payload.sup[donor]
-                payload.sup[donor] = payload.sup[recipient]
-                payload.sup[recipient] = attached
-            end
-        end
-    end
     return payload
 end
 function P.sameTeam(a, b)
@@ -2891,6 +2893,7 @@ function P.pick(offer, run, defs, opts, support, previous)
     local owned, core, hasSustain={},0,false
     if not support then
         for _, c in ipairs(deck) do
+            if excluded(c,defs) then continue end
             local name=P.definition(c,defs).name
             if not owned[name] and (carryRatings[name] or 0)>=325 then core+=1 end
             if name then owned[name]=true end
@@ -2918,7 +2921,9 @@ function P.pick(offer, run, defs, opts, support, previous)
     local preferredIdx, preferredScore, preferredCard
     local cosmicIdx, cosmicScore, cosmicCard
     local bestIdx, bestScore, bestCard
+    local filtered=false
     for i, raw in ipairs(offer.offers or {}) do
+        if excluded(raw,defs) then filtered=true; continue end
         local card = if type(raw) == "table" then table.clone(raw) else {id = raw}
         card.kind = if support then "sup" else "atk"
         card.border = card.border or (offer.borders or {})[i] or (if support then "Abyssal" else "Base")
@@ -2949,7 +2954,15 @@ function P.pick(offer, run, defs, opts, support, previous)
         bestIdx,bestScore,bestCard=preferredIdx,preferredScore,preferredCard
     end
     if neededIdx then bestIdx, bestScore, bestCard = neededIdx, neededScore, neededCard end
-    if not bestIdx then return nil, "No readable card offers" end
+    if not bestIdx then
+        if filtered then
+            if run.pendingHand==offer or #deck>=cap then
+                return {offerId=offer.offerId,option=0},"Skip cards that harm allies"
+            end
+            return nil,"Only cards that harm allies offered. Choose manually to continue."
+        end
+        return nil, "No readable card offers"
+    end
     local payload = {offerId = offer.offerId, option = bestIdx}
     if #deck >= cap then
         local protected = {}
@@ -2996,6 +3009,7 @@ end
 local function readiness(run, defs)
     local ranked, alive = {}, 0
     for i, c in ipairs(run.deck or {}) do
+        if excluded(c,defs) then continue end
         local hp = if c.dead then 0 else math.clamp(tonumber(c.hp) or 1, 0, 1)
         if hp > 0 then alive += 1 end
         local power = P.score(c, defs, {})
@@ -3023,7 +3037,7 @@ function P.path(run, defs, memory)
     local stage = tonumber(run.stage) or 1
     local early = stage <= 2
     local seekShop = stage == 2 and (run.coins or 0) >= 20
-    local canStockUp = stage >= 2 and (run.coins or 0) >= 25 and #(run.supDeck or {}) < 5
+    local canStockUp = stage >= 2 and (run.coins or 0) >= 25 and usableSupportCount(run,defs) < 5
     if stage == 2 and run.deck then
         local top, alive, health = readiness(run, defs or {})
         early = alive >= 5 and health >= 0.90 and top[1].hp >= 0.85 and top[2].hp >= 0.75
@@ -3096,13 +3110,13 @@ function P.shop(run, config, defs)
         if stage >= 2 and top[1] and top[1].hp < (if stage>=3 then 0.8 else 0.65) then return "respite" end
         if stage >= 3 then
             for _, c in ipairs(run.deck or {}) do
-                if P.border(c) >= 3 and (c.dead or (c.hp or 1) < 0.6) then return "respite" end
+                if not excluded(c,defs) and P.border(c) >= 3 and (c.dead or (c.hp or 1) < 0.6) then return "respite" end
             end
         end
         local field = {}
         for _, idx in pairs((run.team or {}).atk or {}) do
             local card = (run.deck or {})[idx]
-            if card then table.insert(field, {hp = if card.dead then 0 else card.hp or 1}) end
+            if card and not excluded(card,defs) then table.insert(field, {hp = if card.dead then 0 else card.hp or 1}) end
         end
         if #field == 5 then top = field end
         local hurt, missing = 0, 0
@@ -3114,7 +3128,7 @@ function P.shop(run, config, defs)
         if stage >= 2 and (missing > 0 or hurt >= 2 or (top[1] and top[1].hp < 0.25)) then return "respite" end
         if stage >= 3 and hurt > 0 then return "respite" end
     end
-    if #(run.supDeck or {}) < 5 and can("support", 2) then return "support" end
+    if usableSupportCount(run,defs) < 5 and #(run.supDeck or {}) < (tonumber(run.supDeckCap) or 10) and can("support", 2) then return "support" end
     if can("buff", config.BUFF_BUY_CAP or 8) then
         -- Keep one heal for a later merchant instead of spending the last
         -- coins on a buff. The current shop and spent shops do not count.
@@ -3170,7 +3184,7 @@ function P.plan(state, opts, defs, config, memory)
         local maxed,healthyMaxed,hasSustain = 0,0,false
         local project,projectPower,fallenProject,priorityAlive
         for i,c in ipairs(run.deck or {}) do
-            if P.rear(c,defs) or retreatOpener(c,defs) then continue end
+            if excluded(c,defs) or P.rear(c,defs) or retreatOpener(c,defs) then continue end
             local tier=P.border(c)
             local name=P.definition(c,defs).name
             local hp=if c.dead then 0 else (c.hp or 1)
@@ -3242,6 +3256,7 @@ function P.plan(state, opts, defs, config, memory)
         local target, highest, noir, cosmic
         local cosmicBorder = -1
         for i, c in ipairs(run.deck or {}) do
+            if excluded(c,defs) then continue end
             if not c.dead and (c.hp or 1) > 0 then
                 local name = P.definition(c, defs).name
                 if name == "Cosmic Entity" and P.border(c)>cosmicBorder then
@@ -3295,6 +3310,7 @@ function P.plan(state, opts, defs, config, memory)
     if current and current.t == "rest" and current.used ~= true then
         local revive, value, injured, count = nil, -1, nil, 0
         for i, card in ipairs(run.deck or {}) do
+            if excluded(card,defs) then continue end
             if card.dead or (card.hp or 1) <= 0 then
                 local power = P.score(card, defs, opts)
                 if power > value then revive, value = i, power end

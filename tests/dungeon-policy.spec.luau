@@ -274,9 +274,9 @@ defs[22]={name='Spirit Fox',type='Support'}
 local fox={stage=3,deck={card(9,'Chronicle',0.61),card(7,'Abyssal',0.50),card(6)},
     supDeck={card(22),card(5)},team={atk={1,2,3,0,0},sup={1,2}}}
 local before=P.team(fox,defs,{},true)
-check(before.sup[table.find(before.atk,1)]==1,'No automatic support change before first loss')
+check(not table.find(before.sup,1) and before.sup[table.find(before.atk,2)]==2,'Remove attached Spirit Fox and retain Magic Library')
 local after=P.team(fox,defs,{},true,nil,1)
-check(after.sup[table.find(after.atk,1)]==2 and after.sup[table.find(after.atk,3)]==1,'Move the HP cost to a healthy reserve')
+for _,idx in pairs(after.sup) do check(idx~=1,'Never attach Spirit Fox on retries') end
 fox.team=after
 check(P.sameTeam(after,P.team(fox,defs,{},true,nil,1)),'Retry attachments stay stable')
 local spare={stage=3,coins=41,deck={card(1)},shop={buys={support=2}},current='m',
@@ -399,4 +399,25 @@ third[3].dead=true
 check(upgrade(third,3,3),"Finish the third border behind two healthy Chronicle carries")
 third[1].hp=0.5
 check(manualReward(third,3).option=="respite","Heal wounded lead first")
+local harmful={1000000137,1000000341,1000000089,1000000266,1000000083,1000000908,1000000060}
+for _,id in ipairs(harmful) do
+    local support=id==1000000908 or id==1000000060
+    local v=P.pick({offers={id,if support then 5 else 6}},{deck={},supDeck={}},defs,{},support)
+    check(v.option==2,"Exclude harmful card "..id.." without changing option indices")
+end
+defs[1000000300]={name="Quincy King",type="Attack"}
+check(P.pick({offers={1000000137,1000000300}},{deck={}},defs,{},false).option==2,"Quincy King remains draftable")
+defs[998]={name="Vampire Woman",type="Attack"}
+local clean={deck={card(998,"Chronicle"),card(1000000300),card(1000000089),card(1000000306)},
+    supDeck={card(1000000060),card(22),card(4)},team={atk={1,2,3,4,0},sup={1,2,3}}}
+local filtered=P.team(clean,defs,{},true,clean.team)
+check(table.find(filtered.atk,2) and table.find(filtered.atk,4) and filtered.atk[3]==0,"Keep Quincy King and self-only HP costs, omit old harmful attackers")
+for _,idx in pairs(filtered.sup) do check(idx==3,"Do not retain HP-cost supports from a saved team") end
+check(upgrade({card(998,"Mystic"),card(1000000300)},1,2),"Quincy King is eligible for upgrades")
+local unsafe={offers={1000000137,1000000089,1000000083}}
+check(P.pick(unsafe,{deck={},pendingHand=unsafe},defs,{},false).option==0,"Skip harmful optional hand")
+check(P.pick(unsafe,{deck={},draft=unsafe},defs,{},false)==nil,"Wait for manual choice in forced draft")
+local rejected=card(998,"Chronicle",0)
+rejected.dead=true
+check(upgrade({rejected,card(9)},2,2),"No targeted revival for excluded cards")
 print('PASS: '..passed..' dungeon policy checks')
