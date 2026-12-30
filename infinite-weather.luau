@@ -53,7 +53,7 @@ return function(ctx)
         local now,key=ctx.now(),ctx.weather()
         local ends,eligible,lines={},{},{}
         local start=number(opts.start,1,1e12)
-        local batch=number(opts.batch,1,6)
+        local batch=number(opts.batch,1,1e12)
         local max=number(opts.max,1,1e12)
         local rolling=opts.enabled and opts.roll
         local waiting
@@ -101,7 +101,7 @@ return function(ctx)
         if next(ends) then return done("Target reached • ending Infinite") end
         if not start then return done("Enter a positive whole floor") end
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
-        if not batch then return done("Enter 1 to 6 pots per roll") end
+        if not batch then return done("Enter a positive whole number of pots per roll") end
         if not max then return done("Set a positive max per run to spend pots") end
         if #eligible==0 then return done("Waiting for Infinite floor "..math.max(opts.minFloor,start)) end
         if waiting then return done(waiting) end

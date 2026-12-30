@@ -88,7 +88,7 @@ g.opts.enabled=true
 g.valid=false
 g:step()
 g.valid=true
-for _,bad in ipairs({"0","-1","7","1.5","none"}) do g.opts.batch=bad;g:step() end
+for _,bad in ipairs({"0","-1","1.5","none"}) do g.opts.batch=bad;g:step() end
 g.opts.batch=6
 g.opts.max=0
 g:step()
@@ -104,6 +104,27 @@ g:step()
 assert(g.calls[1]==3)
 g.key="rain"
 assert(g:step()[2] and #g.calls==1)
+
+local large=make()
+large.states[1]=inf(100,"large")
+large.opts.batch="66"
+large.opts.max="100"
+large.stock=200
+large:step()
+assert(large.calls[1]==66)
+large:ack()
+large:reload()
+large:step(3)
+assert(large.calls[2]==34)
+large:ack()
+large:step(3)
+assert(#large.calls==2)
+large.finish(1,large.states[1],"Loss")
+large.states[1]=inf(100,"fresh")
+large.stock=17
+large:step()
+assert(large.calls[3]==17)
+
 local h=make()
 h.states[1]=inf(900,"one")
 h.states[2]=inf(1000,"two")

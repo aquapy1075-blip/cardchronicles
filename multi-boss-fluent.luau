@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.47"
+local SCRIPT_VERSION = "1.48"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1985,7 +1985,7 @@ do
     local rollFloor=weatherTab:AddInput("CCInfiniteRollFloor",{
         Title="Start rolling at floor",Default="100",Numeric=true,Finished=true})
     local rollBatch=weatherTab:AddInput("CCInfiniteRollBatch",{
-        Title="Pots per roll (1–6)",Default="1",Numeric=true,Finished=true})
+        Title="Pots per roll",Default="1",Numeric=true,Finished=true})
     local rollMax=weatherTab:AddInput("CCInfiniteRollMax",{
         Title="Max pots per Infinite run (0 = no spending)",Default="0",Numeric=true,Finished=true})
     local rollTargets=weatherTab:AddDropdown("CCInfiniteRollWeathers",{
@@ -2050,7 +2050,7 @@ return function(ctx)
         local now,key=ctx.now(),ctx.weather()
         local ends,eligible,lines={},{},{}
         local start=number(opts.start,1,1e12)
-        local batch=number(opts.batch,1,6)
+        local batch=number(opts.batch,1,1e12)
         local max=number(opts.max,1,1e12)
         local rolling=opts.enabled and opts.roll
         local waiting
@@ -2098,7 +2098,7 @@ return function(ctx)
         if next(ends) then return done("Target reached • ending Infinite") end
         if not start then return done("Enter a positive whole floor") end
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
-        if not batch then return done("Enter 1 to 6 pots per roll") end
+        if not batch then return done("Enter a positive whole number of pots per roll") end
         if not max then return done("Set a positive max per run to spend pots") end
         if #eligible==0 then return done("Waiting for Infinite floor "..math.max(opts.minFloor,start)) end
         if waiting then return done(waiting) end
