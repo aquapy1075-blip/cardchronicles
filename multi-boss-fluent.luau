@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.38"
+local SCRIPT_VERSION = "1.39"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -498,6 +498,7 @@ local logTab = window:AddTab({Title = "Status", Icon = "list"})
 local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
 local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
 local dungeonTab = window:AddTab({Title = "Dungeon", Icon = "castle"})
+local tournamentTab = window:AddTab({Title = "Tournament", Icon = "trophy"})
 local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 window:SelectTab(1)
@@ -4006,6 +4007,491 @@ end
             if giftPickup.busy then giftPickup.cancel("Travelling to Dungeons") end
             cancelWalk()
         end})
+    phase = "Tournament"
+    local tourPolicy = (function()
+-- BEGIN TOURNAMENT POLICY
+-- Tournament decisions only. Uses the weekly pool, not the account inventory.
+local P = {}
+local rating = {
+    ["Hamon Practitioners"]=325, ["The Last Vampire"]=348, ["Grim Reaper"]=315,
+    ["The Miracle"]=275, ["Star Of Ruin"]=327, ["Star Swordsmasters"]=279,
+    ["Restructurer"]=307, ["Smoke Admiral"]=267, ["Mother Shadow"]=326,
+    ["Hunter Chairman"]=285, ["Red Judas"]=263, ["White Tiger"]=272,
+    ["Sword Saint"]=246, ["The Balance"]=254, ["Majin Warrior"]=287,
+    ["Ogre Princess"]=255, ["Nameless Monster"]=285, ["Kazutrash"]=252,
+    ["Aeon Robot"]=255, ["Human Typhoon"]=237, ["Six Path"]=234,
+    ["Witch of Envy"]=370, ["Turbo Granny"]=311, ["Calligraphy Brush"]=300,
+    ["Cavalry Captain"]=272, ["Scales of Balance"]=239, ["Sage's inheritance"]=0,
+}
+local builds = {
+    {name="Sustain", relic="evolution", omit="HP_DODGE", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
+    {name="Guard", relic="unyielding", omit="DMG_CRIT", boost={["Mother Shadow"]=85,["White Tiger"]=65,["Smoke Admiral"]=68}},
+    {name="Burst", relic="evolution", omit="DMG_LIFESTEAL", boost={["Hunter Chairman"]=72,["Grim Reaper"]=50,["Aeon Robot"]=68}},
+    {name="Attrition", relic="conjuring", omit="DMG_CRIT", boost={["Restructurer"]=62,["The Miracle"]=76,["Nameless Monster"]=55}},
+    {name="Pressure", relic="evolution", omit="HP_DODGE", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
+}
+local branches = {"DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT","HP_DODGE"}
+function P.nextGear(plan,loadout)
+    local levels = loadout.const or {}
+    if (levels[plan.omit] or 0)>0 then return "TournamentConstRefund" end
+    for _,key in ipairs(branches) do
+        if key~=plan.omit and (levels[key] or 0)<5 then
+            return "TournamentConstPurchase",{key=key,level=5}
+        end
+    end
+    if loadout.relic~=plan.relic then return "TournamentRelicEquip",plan.relic end
+end
+
+local function sortScore(a,b)
+    if a.score==b.score then return a.id<b.id end
+    return a.score>b.score
+end
+local function pool(s,defs,base,axis)
+    local attacks,supports,seen={},{},{}
+    local mod=(s.modifier or {}).id
+    local function add(card,sup)
+        local id=tonumber(card.id)
+        if not id or seen[id] or (s.usedUp or {})[tostring(id)] or (s.usedUp or {})[id] then return end
+        seen[id]=true
+        local d=defs[id]
+        if not d then return end
+        local score=base.score(card,defs,{})
+        if score<=0 then return end
+        local name=d.name
+        score=rating[name] or score
+        if score<=0 then return end
+        if sup then
+            table.insert(supports,{id=id,name=name,score=score})
+            return
+        end
+        local text=string.lower(d.abilityDesc or "")
+        local mult=axis(id,s.axes or {}) or 1
+        local power=math.sqrt(math.max(1,card.atk or 1)*math.max(1,(card.hp or 2)/2))*mult
+        local rear=base.rear(card,defs) or name=="Red Judas"
+        local first=name=="Hamon Practitioners" or name=="Apprentice Mage" or text:find("run to the end of the deck",1,true)~=nil
+        local bonus=0
+        if mod=="boss_rush" then
+            if name=="Grim Reaper" or name=="The Last Vampire" then bonus+=52 end
+            if name=="Red Judas" or name=="Smoke Admiral" or name=="Six Path" then bonus-=75 end
+        elseif mod=="frozen_tundra" or mod=="raging_inferno" then
+            if text:find("immune to status",1,true) then bonus+=40 end
+        end
+        if ((s.draft or {}).traits or {})[tostring(id)] then bonus+=22 end
+        table.insert(attacks,{id=id,name=name,score=score+bonus+(power-750)*0.22,
+            rear=rear,first=first,mult=mult})
+    end
+    for _,v in ipairs(s.pool or {}) do add(v,false) end
+    for _,id in ipairs(s.supports or {}) do add({id=id,kind="sup"},true) end
+    table.sort(supports,sortScore)
+    return attacks,supports
+end
+local function planFor(attacks,available,cap,mod,build,variant)
+    local supports=table.clone(available)
+    local chosen,back={},0
+    for i,v in ipairs(attacks) do
+        if #chosen==cap then break end
+        if variant>0 and i==cap-variant and #attacks>cap then continue end
+        if v.rear and back>=math.floor(cap/2) then continue end
+        if v.rear then back+=1 end
+        table.insert(chosen,table.clone(v))
+    end
+    for _,v in ipairs(attacks) do
+        if #chosen>=cap then break end
+        local found=false
+        for _,c in ipairs(chosen) do if c.id==v.id then found=true end end
+        if not found then table.insert(chosen,table.clone(v)) end
+    end
+    -- Rank support targets before ordering the party. The opener can retreat
+    -- and the off-field helpers keep their bonuses while the carry attacks.
+    local targets=table.clone(chosen)
+    local function target(v)
+        return v.score - (if v.rear then 230 elseif v.first then 100 else 0)
+    end
+    table.sort(targets,function(a,b)
+        if target(a)==target(b) then return a.id<b.id end
+        return target(a)>target(b)
+    end)
+    local carry=targets[1]
+    for i,v in ipairs(targets) do
+        local best,bestScore=nil,-math.huge
+        for j,sup in ipairs(supports) do
+            local score=sup.score
+            if sup.name=="Witch of Envy" and i==1 then score+=150 end
+            if sup.name=="Calligraphy Brush" and (v.first or v.name=="Restructurer") then score-=100 end
+            if sup.name=="Turbo Granny" and mod=="boss_rush" then score-=80 end
+            if score>bestScore then best,bestScore=j,score end
+        end
+        if best then v.support=table.remove(supports,best) end
+    end
+    local function order(v)
+        if not v.support then return 5 end -- same packing as the in-game picker
+        if v.first then return 1 end
+        if v.rear then return 4 end
+        return if v==carry then 2 else 3
+    end
+    table.sort(chosen,function(a,b)
+        if order(a)==order(b) then return sortScore(a,b) end
+        return order(a)<order(b)
+    end)
+    local plan={attack={},support={},targets={},lines={},name=build.name,omit=build.omit,
+        relic="relic_"..build.relic,quality=0,tags=0,carry=carry.name}
+    for _,v in ipairs(targets) do table.insert(plan.targets,v.id) end
+    for i,v in ipairs(chosen) do
+        table.insert(plan.attack,v.id)
+        if v.support then table.insert(plan.support,v.support.id) end
+        table.insert(plan.lines,("%d. %s  +  %s"):format(i,v.name,if v.support then v.support.name else "No support"))
+        plan.quality+=v.score/cap
+        plan.tags+=math.sign(v.mult-1)
+    end
+    plan.key=plan.name.."/"..table.concat(plan.attack,",").."/"..table.concat(plan.support,",")
+    return plan
+end
+
+-- Reward progress from the starting floor, with a separate penalty for
+-- repeatedly failing the same wave. Older results have less influence.
+function P.select(s,defs,base,axis,history)
+    local best,high=nil,-math.huge
+    local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
+    local cards,supports=pool(s,defs,base,axis)
+    if #cards<cap then return nil end
+    local mod=(s.modifier or {}).id
+    local last=history[#history]
+    local single=last and last.finish==s.floor and last.enemies==1
+    for i,build in ipairs(builds) do
+        local attacks={}
+        for _,card in ipairs(cards) do
+            local v=table.clone(card)
+            v.score+=build.boost[v.name] or 0
+            if single and mod~="boss_rush" then
+                if v.name=="Grim Reaper" or v.name=="The Last Vampire" then v.score+=50 end
+                if v.name=="Red Judas" or v.name=="Six Path" or v.name=="Smoke Admiral" then v.score-=70 end
+            end
+            table.insert(attacks,v)
+        end
+        table.sort(attacks,sortScore)
+        for variant=0,2 do
+            local p=planFor(attacks,supports,cap,if single then "boss_rush" else mod,build,variant)
+            local score=p.quality*0.23-(i-1)*3-variant*5
+            for j,h in ipairs(history) do
+                local weight=0.87^(#history-j)
+                local same=h.key==p.key
+                local reward=math.min(12,h.gain)*1.7
+                if h.gain==0 then reward=if h.finish==s.floor then -55 else -9 end
+                if same then score+=weight*reward
+                elseif h.name==p.name then score+=weight*reward*0.28 end
+                if j==#history and h.gain<=1 and h.attack==table.concat(p.attack,",") then score-=22 end
+            end
+            if score>high then best,high=p,score end
+        end
+    end
+    return best
+end
+
+function P.observe(memory,s)
+    local a=memory.active
+    if not a then return "idle" end
+    local deaths=s.deaths or {}
+    local last=deaths[#deaths]
+    if s.deckLocked then
+        if s.deck and s.deck.attack and table.concat(s.deck.attack,",")~=a.attack then
+            memory.active=nil
+            return "changed"
+        end
+        a.locked=true
+        return "running"
+    end
+    if last and (last.t~=a.previous or #deaths>a.count) then
+        memory.active=nil
+        local finish=tonumber(s.floor) or a.start
+        local row={key=a.key,name=a.name,attack=a.attack,start=a.start,finish=finish,
+            gain=math.max(0,finish-a.start),time=last.t,wave=last.f,enemies=if type(last.w)=="table" then #last.w else nil,
+            lines=a.lines,relic=a.relic,omit=a.omit}
+        table.insert(memory.recent,row)
+        if #memory.recent>20 then table.remove(memory.recent,1) end
+        return "lost"
+    end
+    return "waiting"
+end
+function P.start(p,s)
+    local deaths=s.deaths or {}
+    return {name=p.name,key=p.key,attack=table.concat(p.attack,","),start=s.floor or 0,
+        count=#deaths,previous=(deaths[#deaths] or {}).t,targets=p.targets,tags=p.tags,lines=p.lines,
+        carry=p.carry,relic=p.relic,omit=p.omit}
+end
+function P.ranking(board,userId)
+    local rank,cut
+    for i,row in ipairs(board.rows or {}) do
+        local r=tonumber(row.rank) or i
+        if tonumber(row.userId)==userId then rank=r end
+        if r==4 then cut=tonumber(row.floor) end
+    end
+    return rank,cut
+end
+local values={momentum=98,attuned=93,executioner=76,opening_strike=56,bloodletter=73,ironhide=65,
+    whetstone=50,bulwark=43,duelist_focus=57,lone_blade=-10,twin_focus=-20,clear_mind=58,
+    relic_echo=67,fireproof=28,thermal_core=33,titan_slayer=54,zealot=40,contrarian=15}
+function P.draft(row,s,plan)
+    local choice,value=nil,-math.huge
+    local mod=(s.modifier or {}).id
+    for i,o in ipairs(row.offers or {}) do
+        if o.blocked then continue end
+        local n=values[o.id] or 35
+        local card
+        if o.id=="zealot" then n+=plan.tags*10 end
+        if o.id=="contrarian" and plan.tags<0 then n+=40 end
+        if (o.id=="thermal_core" and mod=="frozen_tundra") or (o.id=="fireproof" and mod=="raging_inferno")
+            or (o.id=="titan_slayer" and mod=="boss_rush") then n=105 end
+        if o.needsCard or o.id=="trait_draft" then
+            for _,id in ipairs(plan.targets) do
+                if not ((s.draft or {}).traits or {})[tostring(id)] and not (row.traits or {})[tostring(id)] then card=id; break end
+            end
+            if not card then continue end
+            n=({Mythic=103,Legendary=89,Epic=69,Rare=56})[o.tier] or 45
+        end
+        if n>value then
+            choice={milestone=row.milestone,option=o.index or i,card=card}
+            value=n
+        end
+    end
+    if value<60 and (tonumber(row.rerollsLeft) or 0)>0 then return {milestone=row.milestone,reroll=true} end
+    if value>0 then return choice end
+end
+return P
+-- END TOURNAMENT POLICY
+    end)()
+    local tourInit = (function()
+-- BEGIN TOURNAMENT RUNTIME
+-- One worker per script. No requests until explicitly enabled.
+return function(ctx)
+    local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
+    local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
+        Description="Climb to top 4. Changes Tournament decks, stars, relic and drafts. Off stops new actions without ending a run."})
+    local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
+    local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
+    local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
+    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Five completed paths • 25 stars"})
+    local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
+    local memory,week,rank,cut,boardTime,defs,axis
+    local pending,handled,rankChecked,unconfirmed,failed={}, {},false,0,0
+    local liveOffer,link
+    local function live() return ctx.alive() and enable.Value==true end
+    local function note(message)
+        if live() then status:SetDesc(message) end
+    end
+    local function save()
+        local ok,result=pcall(ctx.save,memory)
+        if not ok or not result then memory.volatile=true else memory.volatile=nil end
+    end
+    local function displayResults()
+        local h=memory.recent
+        local last=h[#h]
+        local best
+        for _,v in ipairs(h) do if not best or v.gain>best.gain then best=v end end
+        local line=if last then ("Last • %s  +%d floors (%d → %d)\nBest gain • %s  +%d  |  %d/20 results")
+            :format(last.name,last.gain,last.start,last.finish,best.name,best.gain,#h) else "No tracked results yet."
+        learning:SetDesc(line..(if memory.volatile then "\nFile unavailable • session only" else ""))
+    end
+    local function showPlan(p)
+        team:SetDesc(table.concat(p.lines,"\n"))
+        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
+        gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
+            "\nMax all paths except "..omit)
+    end
+    local function call(name,arg)
+        if not live() then return end
+        local ok,v=pcall(function()
+            if arg==nil then return packets[name]:Fire() end
+            return packets[name]:Fire(arg)
+        end)
+        if not ok or type(v)~="table" or v.ok==false or (name~="TournamentGetState" and v.ok~=true) then
+            local reason=if type(v)=="table" then v.reason else nil
+            note(name.." • "..tostring(reason or "Waiting for server confirmation"))
+            return nil
+        end
+        return v
+    end
+    local function reset(s)
+        week=s.week
+        local ok,data=pcall(ctx.load)
+        if ok and type(data)=="table" and data.week==week and data.bracket==s.bracket and type(data.recent)=="table" then
+            memory=data
+        else
+            memory={week=week,bracket=s.bracket,recent={}}
+        end
+        table.clear(pending)
+        table.clear(handled)
+        rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
+        displayResults()
+    end
+    local function draft(s,p)
+        local function consider(row)
+            local id=row.milestone
+            if not id or row.taken or handled[id] or not row.offers then return end
+            local choice=P.draft(row,s,p)
+            if not choice then return end
+            local result=call("TournamentDraftChoose",choice)
+            if not result then return 7 end
+            if choice.reroll then
+                if result.offers then
+                    liveOffer={milestone=id,offers=result.offers,week=week,traits=result.traits,
+                        rerollsLeft=result.rerollsLeft or 0}
+                else liveOffer=nil end
+                note("Draft • rerolled milestone "..id)
+            else
+                handled[id]=true
+                if liveOffer and liveOffer.milestone==id then liveOffer=nil end
+                note("Draft • selected option "..choice.option.." at "..id)
+            end
+            return 1.5
+        end
+        local rows=(s.draft or {}).rows or {}
+        for _,row in ipairs(rows) do if row.taken then handled[row.milestone]=true end end
+        if liveOffer and liveOffer.week==week then
+            local waitTime=consider(liveOffer)
+            if waitTime then return waitTime end
+        end
+        for _,row in ipairs(rows) do
+            local waitTime=consider(row)
+            if waitTime then return waitTime end
+        end
+    end
+    local function standings(s)
+        if not rankChecked or not boardTime or ctx.now()-boardTime>=35 then
+            local b=call("TournamentGetLeaderboard")
+            if not b or not live() or not b.rows or (b.bracket and b.bracket~=s.bracket) then
+                rankChecked=false
+                return false
+            end
+            rank,cut=P.ranking(b,ctx.userId)
+            boardTime,rankChecked=ctx.now(),true
+        end
+        progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n4th place: %s • Attempts: %d")
+            :format(s.week,s.bracketLabel or s.bracket,(s.modifier or {}).name or "Classic",s.floor or 0,s.bestFloor or 0,
+            if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
+        return true
+    end
+    local function tick()
+        local s=call("TournamentGetState")
+        if not s or not live() then return 7 end
+        if not s.enabled or not s.access or not s.week then note("Tournament closed or access unavailable"); return 30 end
+        if not memory or week~=s.week or memory.bracket~=s.bracket then reset(s) end
+        local previous=memory.active
+        local wasLocked=previous and previous.locked
+        local result=P.observe(memory,s)
+        if result=="changed" or result=="lost" or (result=="running" and not wasLocked) then
+            save()
+            displayResults()
+            rankChecked=false
+        end
+        if result=="waiting" then
+            unconfirmed+=1
+            if unconfirmed>=6 then
+                note("Run not confirmed • paused to prevent duplicate entries")
+                return 12
+            end
+            note("Waiting for run or death confirmation")
+            return 3
+        end
+        unconfirmed=0
+        if s.deckLocked then
+            if not memory.active then
+                standings(s)
+                note("Existing run • waiting for it to finish")
+                return 5
+            end
+            showPlan(memory.active)
+            local delay=draft(s,memory.active)
+            if delay then return delay end
+            if not standings(s) then return 5 end
+            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Climbing • "..memory.active.name)
+            return 3
+        end
+        if not standings(s) or not live() then return 8 end
+        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if not s.submitOpen then note("Entries closed • waiting"); return 30 end
+        if not s.ready then note("Waiting for Tournament readiness"); return 6 end
+        if not defs then defs,axis=ctx.cards() end
+        local p=P.select(s,defs,ctx.base,axis,memory.recent)
+        if not p then note("Not enough eligible attackers"); return 15 end
+        showPlan(p)
+        local delay=draft(s,p)
+        if delay then return delay end
+        if s.loadoutEnabled then
+            if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
+            local name,arg=P.nextGear(p,s.loadout)
+            if name then
+                local signature=name.."/"..tostring(if type(arg)=="table" then arg.key else arg)
+                if pending.action==signature and ctx.now()-pending.at<12 then
+                    note("Waiting for loadout confirmation")
+                    return 3
+                end
+                pending={action=signature,at=ctx.now()}
+                note("Preparing "..p.name.." • "..tostring(s.loadout.constUsed or 0).."/25 stars")
+                if not call(name,arg) then return 12 end
+                return 1.5
+            end
+        end
+        pending={}
+        note("Entering • "..p.name)
+        local entry=call("TournamentEnterRun",{attack=p.attack,support=p.support})
+        if not entry then return 10 end
+        memory.active=P.start(p,s)
+        save()
+        displayResults()
+        return 3
+    end
+    enable:OnChanged(function(on)
+        rankChecked=false
+        if not on then
+            liveOffer=nil
+            status:SetDesc("Off")
+            if link then link:Disconnect(); link=nil end
+        else
+            status:SetDesc("Reading tournament state…")
+            if not link then
+                pcall(function()
+                    link=packets.TournamentDraftShow.OnClientEvent:Connect(function(row)
+                        if live() and memory and memory.active and type(row)=="table" then liveOffer=row end
+                    end)
+                end)
+            end
+        end
+    end)
+    table.insert(ctx.cleanup,function() if link then link:Disconnect(); link=nil end end)
+    ctx.spawn(function()
+        while ctx.alive() do
+            if not live() then ctx.wait(0.75); continue end
+            local ok,delay=pcall(tick)
+            if ok then failed=0 else
+                failed+=1
+                note("Tournament paused • "..tostring(delay):sub(1,120))
+                delay=math.min(60,5*failed)
+            end
+            ctx.wait(delay)
+        end
+    end)
+end
+-- END TOURNAMENT RUNTIME
+    end)()
+    local folder = "CardChronicles/MultiBoss/" .. tostring(player.UserId)
+    local path = folder .. "/tournament.json"
+    local http = game:GetService("HttpService")
+    tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,
+        cleanup=cleanupTasks, alive=function() return alive and not Kamio.Unloaded end,
+        now=os.clock, wait=task.wait, spawn=task.spawn,
+        cards=function()
+            return importModule(RS.Shared.CardData).CardsById, importModule(RS.Shared.TournamentPool).AxisMultiplierFor
+        end,
+        load=function()
+            if isfile(path) then return http:JSONDecode(readfile(path)) end
+        end,
+        save=function(data)
+            for _,dir in ipairs({"CardChronicles","CardChronicles/MultiBoss",folder}) do
+                if not isfolder(dir) then makefolder(dir) end
+            end
+            writefile(path,http:JSONEncode(data))
+            return true
+        end})
 end
 if not alive or Kamio.Unloaded then return end
 phase = "Account settings"
@@ -4013,6 +4499,7 @@ local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Kamio)
     saveManager.Ignore["TransferJSON"] = true
+    saveManager.Ignore["CCAutoTournament"] = true
     -- Upstream Load schedules every option with task.spawn, allowing sort/list rebuilds
     -- to race multi-select restores. Load in deterministic passes and start Auto Boss last.
     function saveManager:Load(name)

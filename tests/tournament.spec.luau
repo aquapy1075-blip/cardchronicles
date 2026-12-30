@@ -1,0 +1,186 @@
+local P=require("../tournament-policy")
+local base=require("../dungeon-policy")
+local init=require("../tournament-runtime")
+local defs={}
+local function state()
+    local s={week=23,bracket=2,bracketLabel="B",enabled=true,ready=true,access=true,loadoutEnabled=true,
+        submitOpen=true,deckLocked=false,attackerCap=5,loadout={const={},constUsed=0},draft={rows={},traits={}},
+        pool={},supports={},usedUp={},axes={},deaths={},floor=0,runs=0,bestFloor=0}
+    for i,name in ipairs({"Hamon Practitioners","The Last Vampire","Star Of Ruin","Grim Reaper","Majin Warrior",
+        "Smoke Admiral","Mother Shadow","Restructurer","Hunter Chairman","The Miracle","Red Judas","Chimera Puppeteer"}) do
+        defs[i]={name=name,type="Attack"}
+        local atk=({903,825,904,823,903,890,843,796,725,763,769,975})[i]
+        table.insert(s.pool,{id=i,atk=atk,hp=atk*2})
+    end
+    for i,name in ipairs({"Witch of Envy","Turbo Granny","Calligraphy Brush","Ninja Mice","Cavalry Captain","Spirit Fox"}) do
+        defs[100+i]={name=name,type="Support"}
+        table.insert(s.supports,100+i)
+    end
+    return s
+end
+local function axis(id) return if id==3 or id==7 then 0.9 else 1.12 end
+local s=state()
+local first=P.select(s,defs,base,axis,{})
+assert(first.name=="Sustain" and first.attack[1]==1 and first.attack[2]==2 and first.support[2]==101)
+assert(first.relic=="relic_evolution" and first.omit=="HP_DODGE")
+assert(not table.find(first.attack,12) and not table.find(first.support,106))
+local memory={recent={}}
+for i=1,24 do
+    local p=P.select(s,defs,base,axis,memory.recent)
+    if i==2 then assert(p.key~=first.key and table.concat(p.attack,",")~=table.concat(first.attack,",")) end
+    memory.active=P.start(p,s)
+    assert(P.observe(memory,s)=="waiting")
+    s.deckLocked=true
+    assert(P.observe(memory,s)=="running")
+    s.deckLocked=false
+    table.insert(s.deaths,{f=1,t=i,w={303}})
+    if #s.deaths>20 then table.remove(s.deaths,1) end
+    assert(P.observe(memory,s)=="lost" and P.observe(memory,s)=="idle")
+    assert(memory.recent[#memory.recent].gain==0)
+end
+assert(#memory.recent==20 and memory.recent[1].time==5)
+s.attackerCap=4
+s.usedUp["2"]=true
+s.usedUp["101"]=true
+local small=P.select(s,defs,base,axis,{})
+assert(#small.attack==4 and #small.support==4 and not table.find(small.attack,2) and not table.find(small.support,101))
+s.modifier={id="frozen_tundra"}
+local row={milestone=25,rerollsLeft=2,offers={{id="whetstone"},{id="thermal_core"},{id="momentum"}}}
+assert(P.draft(row,s,first).option==2)
+row.offers[2].blocked="Taken"
+assert(P.draft(row,s,first).option==3)
+row.offers[3]=nil
+assert(P.draft(row,s,first).reroll)
+row.offers[2]={id="trait_draft",needsCard=true,tier="Mythic"}
+s.draft.traits["2"]="existing"
+assert(P.draft(row,s,first).card==first.targets[2])
+assert(P.nextGear(first,{const={HP_DODGE=2}})=="TournamentConstRefund")
+local l={const={}}
+for i=1,5 do
+    local action,arg=P.nextGear(first,l)
+    assert(action=="TournamentConstPurchase" and arg.level==5)
+    l.const[arg.key]=5
+end
+assert(P.nextGear(first,l)=="TournamentRelicEquip")
+l.relic=first.relic
+assert(not P.nextGear(first,l))
+
+-- Single-worker simulation with a fake bracket, file store and server.
+local function fixture(start,saved)
+    local f={s=start,time=0,entries=0,actions=0,writes=0,saved=saved,board={ok=true,bracket=2,rows={{rank=4,floor=301,userId=99}}}}
+    local tab={}
+    function tab:AddParagraph(info)
+        local o={text=info.Content}
+        function o:SetDesc(t) self.text=t end
+        f[info.Title]=o
+        return o
+    end
+    function tab:AddToggle(id,info)
+        local o={Value=info.Default}
+        function o:OnChanged(fn) self.fn=fn; fn(self.Value) end
+        function o:SetValue(v) self.Value=v; self.fn(v) end
+        f.toggle=o
+        return o
+    end
+    local packets={TournamentDraftShow={OnClientEvent={Connect=function(_,callback)
+        f.show=callback
+        return {Disconnect=function() f.show=nil end}
+    end}}}
+    local function packet(name,fn)
+        packets["Tournament"..name]={Fire=function(_,arg)
+            f.actions+=1
+            return fn(arg) or {ok=true}
+        end}
+    end
+    packet("GetState",function() return f.s end)
+    packet("GetLeaderboard",function() return f.board end)
+    packet("ConstRefund",function() assert(not f.s.deckLocked); f.s.loadout={const={},constUsed=0} end)
+    packet("ConstPurchase",function(a)
+        assert(not f.s.deckLocked)
+        if f.reject then return {ok=false,reason="Rejected"} end
+        f.s.loadout.const[a.key]=a.level
+        f.s.loadout.constUsed+=a.level
+    end)
+    packet("RelicEquip",function(id) assert(not f.s.deckLocked); f.s.loadout.relic=id end)
+    packet("EnterRun",function(a)
+        assert(not f.s.deckLocked and f.s.loadout.constUsed==25 and f.s.loadout.relic)
+        f.entries+=1
+        f.s.deck=a
+        if not f.lag then f.s.deckLocked=true end
+    end)
+    packet("DraftChoose",function(a) f.draft=a; f.picks=(f.picks or 0)+1 end)
+    init({tab=tab,packets=packets,policy=P,base=base,cleanup={},userId=7,
+        alive=function()return true end,now=function()return f.time end,
+        load=function()return f.saved end,save=function(data)f.saved=data; f.writes+=1; return true end,
+        cards=function()return defs,axis end,spawn=function(fn)f.co=coroutine.create(fn)end,wait=coroutine.yield})
+    function f:step(n)
+        for _=1,n do
+            local ok,delay=coroutine.resume(self.co)
+            assert(ok,delay)
+            local msg=self["Tournament status"].text
+            assert(not msg:find("Tournament paused"),msg)
+            self.time+=delay
+        end
+    end
+    return f
+end
+local f=fixture(state())
+f:step(3)
+assert(f.actions==0)
+f.toggle:SetValue(true)
+f:step(10)
+assert(f.entries==1 and f.saved.active.locked)
+local startKey=f.saved.active.key
+f.show({week=23,milestone=25,offers={{id="momentum"}}})
+f.board.ok=false
+f.time+=40
+f:step(3)
+assert(f.draft.option==1 and f.picks==1)
+f.board.ok=true
+f.s.deckLocked=false
+table.insert(f.s.deaths,{t=43,f=1,w={4,5}})
+f:step(12)
+assert(f.entries==2 and f.saved.active.key~=startKey and #f.saved.recent==1)
+f.toggle:SetValue(false)
+local old=f.actions
+f:step(3)
+assert(not f.show and old==f.actions)
+local resume=fixture(f.s,f.saved)
+resume.toggle:SetValue(true)
+resume:step(2)
+assert(resume.entries==0)
+resume.s.deckLocked=false
+resume.s.floor=302
+table.insert(resume.s.deaths,{t=1500,f=303})
+resume.board.rows[1].userId=7
+resume:step(5)
+assert(resume.entries==0 and #resume.saved.recent==2 and resume.saved.recent[2].gain==302)
+resume.board.rows[1].userId=99
+resume:step(15)
+assert(resume.entries==1)
+local manual=fixture(state())
+manual.s.deckLocked=true
+manual.toggle:SetValue(true)
+manual:step(4)
+assert(manual.s.loadout.constUsed==0 and manual.entries==0)
+manual.s.deckLocked=false
+manual.s.submitOpen=false
+manual:step(4)
+assert(manual.s.loadout.constUsed==0)
+local rejected=fixture(state())
+rejected.reject=true
+rejected.toggle:SetValue(true)
+rejected:step(10)
+assert(rejected.entries==0 and rejected.s.loadout.constUsed==0)
+local lag=fixture(state())
+lag.lag=true
+lag.toggle:SetValue(true)
+lag:step(22)
+assert(lag.entries==1)
+local nextWeek=state()
+nextWeek.week=24
+local fresh=fixture(nextWeek,f.saved)
+fresh.toggle:SetValue(true)
+fresh:step(12)
+assert(fresh.saved.week==24 and #fresh.saved.recent==0)
+print("PASS Tournament: team selection, locked decks, stars, relic, drafts, learning, reload, top 4, rejection and lag")
