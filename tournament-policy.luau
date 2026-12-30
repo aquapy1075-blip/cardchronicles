@@ -278,15 +278,39 @@ end
 local values={momentum=98,attuned=93,executioner=76,opening_strike=56,bloodletter=73,ironhide=65,
     whetstone=50,bulwark=43,duelist_focus=57,lone_blade=-10,twin_focus=-20,clear_mind=58,
     relic_echo=67,fireproof=28,thermal_core=33,titan_slayer=54,zealot=40,contrarian=15}
-function P.draft(row,s,plan)
+function P.draft(row,s,plan,rules,rejected)
     local choice,value=nil,-math.huge
     local mod=(s.modifier or {}).id
+    local draft=s.draft or {}
+    local totals=draft.totals or {}
+    local counts={}
+    for _,other in ipairs(draft.rows or {}) do
+        if other.taken then counts[other.taken]=(counts[other.taken] or 0)+1 end
+    end
+    local deck=if s.deckLocked and s.deck then s.deck else plan
+    local size=math.max(1,#(deck.attack or plan.targets or {}))
+    local coverage=math.min(1,#(deck.support or {})/size)
+    local function remaining(key,amount)
+        local cap=rules and rules.StatCaps and rules.StatCaps[key]
+        return if cap then math.clamp((cap-(totals[key] or 0))/amount,0,1) else 1
+    end
     for i,o in ipairs(row.offers or {}) do
-        if o.blocked then continue end
+        if o.blocked or (rejected and rejected[o.id]) then continue end
+        local def=rules and rules.GetUpgrade and rules.GetUpgrade(o.id)
+        if def and def.maxStacks and (counts[o.id] or 0)>=def.maxStacks then continue end
         local n=values[o.id] or 35
         local card
-        if o.id=="zealot" then n+=plan.tags*10 end
-        if o.id=="contrarian" and plan.tags<0 then n+=40 end
+        if o.id=="attuned" then n*=coverage end
+        if o.id=="zealot" then n+=plan.tags*11 end
+        if o.id=="contrarian" then n+=math.max(0,-plan.tags)*15 end
+        if o.id=="bloodletter" then
+            n=(n+(if plan.name=="Sustain" or plan.name=="Burst" then 11 else 0))*remaining("lifestealPct",8)
+        elseif o.id=="ironhide" then
+            n=(n+(if plan.name=="Guard" then 14 else 0))*remaining("reductionPct",6)
+        elseif o.id=="duelist_focus" then n*=remaining("dodgePct",6)
+        elseif o.id=="whetstone" then n*=remaining("dmgPct",15)
+        elseif o.id=="executioner" then n-=math.min(12,(totals.executePct or 0)/35*5)
+        elseif o.id=="relic_echo" and (not plan.relic or plan.relic=="relic_none") then n=0 end
         if (o.id=="thermal_core" and mod=="frozen_tundra") or (o.id=="fireproof" and mod=="raging_inferno")
             or (o.id=="titan_slayer" and mod=="boss_rush") then n=105 end
         if o.needsCard or o.id=="trait_draft" then
@@ -295,13 +319,20 @@ function P.draft(row,s,plan)
             end
             if not card then continue end
             n=({Mythic=103,Legendary=89,Epic=69,Rare=56})[o.tier] or 45
+            -- A small single-card stat roll rarely beats a party-wide upgrade.
+            local pct,stat=(o.blurb or ""):lower():match("^%+([%d%.]+)%% ([%a ]+)%.?$")
+            if tonumber(pct) and (stat=="damage" or stat=="max hp" or stat=="hp") then
+                n=math.min(92,35+tonumber(pct)*3)
+            end
         end
         if n>value then
             choice={milestone=row.milestone,option=o.index or i,card=card}
             value=n
         end
     end
-    if value<60 and (tonumber(row.rerollsLeft) or 0)>0 then return {milestone=row.milestone,reroll=true} end
+    if value>-math.huge and value<60 and (tonumber(row.rerollsLeft) or 0)>0 then
+        return {milestone=row.milestone,reroll=true}
+    end
     if value>0 then return choice end
 end
 return P

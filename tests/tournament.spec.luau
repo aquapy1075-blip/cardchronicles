@@ -62,6 +62,24 @@ assert(P.draft(row,s,first).reroll)
 row.offers[2]={id="trait_draft",needsCard=true,tier="Mythic"}
 s.draft.traits["2"]="existing"
 assert(P.draft(row,s,first).card==first.targets[2])
+local rules={StatCaps={lifestealPct=25,reductionPct=20},GetUpgrade=function(id)
+    return {maxStacks=if id=="momentum" then 1 else 3}
+end}
+local hundred={milestone=100,rerollsLeft=3,offers={{id="executioner",name="EXECUTIONER"},{id="momentum"},
+    {id="trait_draft",tier="Rare",blurb="+3% damage.",needsCard=true}}}
+local check=state()
+check.draft.rows={{milestone=50,taken="momentum"},{milestone=75,taken="executioner"}}
+check.draft.totals={executePct=35}
+assert(P.draft(hundred,check,first,rules).option==1)
+local coverage={milestone=25,offers={{id="attuned"},{id="executioner"}}}
+assert(P.draft(coverage,check,first,rules).option==1)
+check.deckLocked=true
+check.deck={attack=first.attack,support={101}}
+assert(P.draft(coverage,check,first,rules).option==2)
+local sustain={milestone=125,offers={{id="bloodletter"},{id="zealot"},{id="ironhide"}}}
+assert(P.draft(sustain,check,first,rules).option==1)
+check.draft.totals.lifestealPct=25
+assert(P.draft(sustain,check,first,rules).option==2)
 assert(P.nextGear(first,{const={HP_DODGE=2}})=="TournamentConstRefund")
 local l={const={}}
 for i=1,5 do
@@ -123,9 +141,13 @@ local function fixture(start,saved)
         f.s.deck=a
         if not f.lag then f.s.deckLocked=true end
     end)
-    packet("DraftChoose",function(a) f.draft=a; f.picks=(f.picks or 0)+1 end)
+    packet("DraftChoose",function(a)
+        f.draft=a; f.picks=(f.picks or 0)+1
+        if f.rejectUpgrade then return {ok=false,reason="You've taken this as many times as you can."} end
+    end)
     init({tab=tab,packets=packets,policy=P,base=base,cleanup={},userId=7,
         battle=function()return f.mode or (if f.s.deckLocked then "running" else "free")end,
+        draftRules=function()return rules end,
         alive=function()return true end,now=function()return f.time end,
         load=function()return f.saved end,save=function(data)f.saved=data; f.writes+=1; return true end,
         cards=function()return defs,axis end,spawn=function(fn)f.co=coroutine.create(fn)end,wait=coroutine.yield})
@@ -207,6 +229,39 @@ locked.mode="free"
 locked.stall=true
 locked:step(6)
 assert(locked.resumes==2)
+local stale=fixture(state())
+stale.toggle:SetValue(true)
+stale:step(10)
+stale.s.floor=112
+local serverRow={milestone=100,rerollsLeft=3,offers={{id="executioner",name="EXECUTIONER"},
+    {id="momentum",blocked="You've taken this as many times as you can."},hundred.offers[3]}}
+stale.s.draft.rows={serverRow}
+stale.show({week=23,milestone=100,offers=hundred.offers})
+stale:step(3)
+assert(stale.picks==1 and stale.draft.option==1)
+assert(stale["Tournament upgrades"].text:find("Verifying EXECUTIONER"))
+serverRow.taken="executioner"
+stale:step(6)
+assert(stale.picks==1 and stale["Tournament upgrades"].text:find("Confirmed • EXECUTIONER"))
+local fallback=fixture(state())
+fallback.toggle:SetValue(true)
+fallback:step(10)
+fallback.s.draft.rows={hundred}
+fallback.rejectUpgrade=true
+fallback:step(1)
+assert(fallback.draft.option==2)
+fallback.rejectUpgrade=false
+fallback:step(1)
+assert(fallback.draft.option==1 and fallback.picks==2)
+local rolls=fixture(state())
+rolls.toggle:SetValue(true)
+rolls:step(10)
+rolls.s.draft.rows={{milestone=25,rerollsLeft=3,offers={{id="whetstone"}}}}
+rolls:step(10)
+assert(rolls.picks==1 and rolls.draft.reroll)
+rolls.s.draft.rows={{milestone=25,rerollsLeft=2,offers={{id="momentum"}}}}
+rolls:step(1)
+assert(rolls.picks==2 and rolls.draft.option==1)
 locked.toggle:SetValue(false)
 locked:step(25)
 assert(locked.resumes==2)

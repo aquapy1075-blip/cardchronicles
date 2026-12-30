@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.40"
+local SCRIPT_VERSION = "1.41"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4290,15 +4290,39 @@ end
 local values={momentum=98,attuned=93,executioner=76,opening_strike=56,bloodletter=73,ironhide=65,
     whetstone=50,bulwark=43,duelist_focus=57,lone_blade=-10,twin_focus=-20,clear_mind=58,
     relic_echo=67,fireproof=28,thermal_core=33,titan_slayer=54,zealot=40,contrarian=15}
-function P.draft(row,s,plan)
+function P.draft(row,s,plan,rules,rejected)
     local choice,value=nil,-math.huge
     local mod=(s.modifier or {}).id
+    local draft=s.draft or {}
+    local totals=draft.totals or {}
+    local counts={}
+    for _,other in ipairs(draft.rows or {}) do
+        if other.taken then counts[other.taken]=(counts[other.taken] or 0)+1 end
+    end
+    local deck=if s.deckLocked and s.deck then s.deck else plan
+    local size=math.max(1,#(deck.attack or plan.targets or {}))
+    local coverage=math.min(1,#(deck.support or {})/size)
+    local function remaining(key,amount)
+        local cap=rules and rules.StatCaps and rules.StatCaps[key]
+        return if cap then math.clamp((cap-(totals[key] or 0))/amount,0,1) else 1
+    end
     for i,o in ipairs(row.offers or {}) do
-        if o.blocked then continue end
+        if o.blocked or (rejected and rejected[o.id]) then continue end
+        local def=rules and rules.GetUpgrade and rules.GetUpgrade(o.id)
+        if def and def.maxStacks and (counts[o.id] or 0)>=def.maxStacks then continue end
         local n=values[o.id] or 35
         local card
-        if o.id=="zealot" then n+=plan.tags*10 end
-        if o.id=="contrarian" and plan.tags<0 then n+=40 end
+        if o.id=="attuned" then n*=coverage end
+        if o.id=="zealot" then n+=plan.tags*11 end
+        if o.id=="contrarian" then n+=math.max(0,-plan.tags)*15 end
+        if o.id=="bloodletter" then
+            n=(n+(if plan.name=="Sustain" or plan.name=="Burst" then 11 else 0))*remaining("lifestealPct",8)
+        elseif o.id=="ironhide" then
+            n=(n+(if plan.name=="Guard" then 14 else 0))*remaining("reductionPct",6)
+        elseif o.id=="duelist_focus" then n*=remaining("dodgePct",6)
+        elseif o.id=="whetstone" then n*=remaining("dmgPct",15)
+        elseif o.id=="executioner" then n-=math.min(12,(totals.executePct or 0)/35*5)
+        elseif o.id=="relic_echo" and (not plan.relic or plan.relic=="relic_none") then n=0 end
         if (o.id=="thermal_core" and mod=="frozen_tundra") or (o.id=="fireproof" and mod=="raging_inferno")
             or (o.id=="titan_slayer" and mod=="boss_rush") then n=105 end
         if o.needsCard or o.id=="trait_draft" then
@@ -4307,13 +4331,20 @@ function P.draft(row,s,plan)
             end
             if not card then continue end
             n=({Mythic=103,Legendary=89,Epic=69,Rare=56})[o.tier] or 45
+            -- A small single-card stat roll rarely beats a party-wide upgrade.
+            local pct,stat=(o.blurb or ""):lower():match("^%+([%d%.]+)%% ([%a ]+)%.?$")
+            if tonumber(pct) and (stat=="damage" or stat=="max hp" or stat=="hp") then
+                n=math.min(92,35+tonumber(pct)*3)
+            end
         end
         if n>value then
             choice={milestone=row.milestone,option=o.index or i,card=card}
             value=n
         end
     end
-    if value<60 and (tonumber(row.rerollsLeft) or 0)>0 then return {milestone=row.milestone,reroll=true} end
+    if value>-math.huge and value<60 and (tonumber(row.rerollsLeft) or 0)>0 then
+        return {milestone=row.milestone,reroll=true}
+    end
     if value>0 then return choice end
 end
 return P
@@ -4328,11 +4359,13 @@ return function(ctx)
         Description="Climb to top 4. Changes Tournament decks, stars, relic and drafts. Off stops new actions without ending a run."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
+    local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
     local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
     local gear=tab:AddParagraph({Title="Tournament loadout",Content="Five completed paths • 25 stars"})
     local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
     local memory,week,rank,cut,boardTime,defs,axis
-    local pending,handled,rankChecked,unconfirmed,failed={}, {},false,0,0
+    local pending,rankChecked,unconfirmed,failed={},false,0,0
+    local drafts,rules={},nil
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
@@ -4371,7 +4404,7 @@ return function(ctx)
         if not ok or type(v)~="table" or v.ok==false or (name~="TournamentGetState" and v.ok~=true) then
             local reason=if type(v)=="table" then v.reason else nil
             note(name.." • "..tostring(reason or "Waiting for server confirmation"))
-            return nil
+            return nil,reason
         end
         return v
     end
@@ -4384,41 +4417,77 @@ return function(ctx)
             memory={week=week,bracket=s.bracket,recent={}}
         end
         table.clear(pending)
-        table.clear(handled)
+        table.clear(drafts)
         quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
     end
-    local function draft(s,p)
-        local function consider(row)
-            local id=row.milestone
-            if not id or row.taken or handled[id] or not row.offers then return end
-            local choice=P.draft(row,s,p)
-            if not choice then return end
-            local result=call("TournamentDraftChoose",choice)
-            if not result then return 7 end
-            if choice.reroll then
-                if result.offers then
-                    liveOffer={milestone=id,offers=result.offers,week=week,traits=result.traits,
-                        rerollsLeft=result.rerollsLeft or 0}
-                else liveOffer=nil end
-                note("Draft • rerolled milestone "..id)
-            else
-                handled[id]=true
-                if liveOffer and liveOffer.milestone==id then liveOffer=nil end
-                note("Draft • selected option "..choice.option.." at "..id)
-            end
-            return 1.5
-        end
-        local rows=(s.draft or {}).rows or {}
-        for _,row in ipairs(rows) do if row.taken then handled[row.milestone]=true end end
-        if liveOffer and liveOffer.week==week then
-            local waitTime=consider(liveOffer)
-            if waitTime then return waitTime end
-        end
+    -- The live popup can omit blocked options' reasons. Prefer the latest
+    -- server row for each milestone, including after rerolls and rejections.
+    local function draftRows(s)
+        local rows=table.clone((s.draft or {}).rows or {})
+        local lines={}
         for _,row in ipairs(rows) do
-            local waitTime=consider(row)
-            if waitTime then return waitTime end
+            local id=row.milestone
+            if liveOffer and liveOffer.milestone==id then liveOffer=nil end
+            local state=drafts[id]
+            local label=state and state.message or "Pending"
+            if row.taken then
+                drafts[id]=nil
+                label=tostring(row.taken)
+                for _,offer in ipairs(row.offers or {}) do
+                    if offer.id==row.taken then label=offer.name or label; break end
+                end
+                label="Confirmed • "..label
+            end
+            table.insert(lines,("Floor %s • %s"):format(id,label))
+        end
+        if liveOffer and liveOffer.week==week and liveOffer.milestone then
+            table.insert(rows,liveOffer)
+            table.insert(lines,"Floor "..liveOffer.milestone.." • Awaiting server update")
+        end
+        upgrades:SetDesc(if #lines>0 then table.concat(lines,"\n") else "First upgrade at floor 25.")
+        return rows
+    end
+    local function draft(s,p,rows)
+        for i=#rows,1,-1 do
+            local row=rows[i]
+            local id=row.milestone
+            if not id or row.taken or not row.offers then continue end
+            local state=drafts[id]
+            if not state or state.left~=row.rerollsLeft then
+                state={left=row.rerollsLeft,blocked={},nextAt=0}
+                drafts[id]=state
+            end
+            if ctx.now()<state.nextAt then continue end
+            if not rules and ctx.draftRules then rules=ctx.draftRules() end
+            local choice=P.draft(row,s,p,rules,state.blocked)
+            if not choice then state.message="No suitable option • review manually"; continue end
+            local selected
+            for index,offer in ipairs(row.offers) do
+                if (offer.index or index)==choice.option then selected=offer; break end
+            end
+            local result,reason=call("TournamentDraftChoose",choice)
+            if liveOffer and liveOffer.milestone==id then liveOffer=nil end
+            if not result then
+                state.message=tostring(reason or "Waiting for server confirmation")
+                if selected and state.message:find("as many times as you can",1,true) then
+                    state.blocked[selected.id]=true
+                    state.nextAt=ctx.now()+2
+                else
+                    state.nextAt=ctx.now()+10
+                end
+            elseif choice.reroll then
+                state.message="Checking new offers"
+                -- A successful reroll consumes a weekly charge. Do not spend
+                -- another until the server reports the new reroll balance.
+                state.nextAt=math.huge
+            else
+                state.message="Verifying "..(selected.name or selected.id)
+                state.nextAt=ctx.now()+12
+            end
+            note("Floor "..id.." • "..state.message)
+            return 2
         end
     end
     local function standings(s)
@@ -4436,7 +4505,7 @@ return function(ctx)
             if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
         return true
     end
-    local function continueRun(s)
+    local function continueRun(s,rows)
         if not s.deck or not s.deck.attack or #s.deck.attack==0 then
             note("Waiting for the locked team")
             return 3
@@ -4448,7 +4517,7 @@ return function(ctx)
             displayResults()
         end
         showPlan(memory.active)
-        local delay=draft(s,memory.active)
+        local delay=draft(s,memory.active,rows)
         if delay then quietSince=nil; return delay end
         if not standings(s) or not live() then return 5 end
         local mode=ctx.battle()
@@ -4482,6 +4551,7 @@ return function(ctx)
         if not s or not live() then return 7 end
         if not s.enabled or not s.access or not s.week then note("Tournament closed or access unavailable"); return 30 end
         if not memory or week~=s.week or memory.bracket~=s.bracket then reset(s) end
+        local rows=draftRows(s)
         local previous=memory.active
         local wasLocked=previous and previous.locked
         local result=P.observe(memory,s)
@@ -4500,7 +4570,7 @@ return function(ctx)
             return 3
         end
         unconfirmed=0
-        if s.deckLocked then return continueRun(s) end
+        if s.deckLocked then return continueRun(s,rows) end
         quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
         if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
@@ -4510,7 +4580,7 @@ return function(ctx)
         local p=P.select(s,defs,ctx.base,axis,memory.recent)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
-        local delay=draft(s,p)
+        local delay=draft(s,p,rows)
         if delay then return delay end
         if s.loadoutEnabled then
             if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
@@ -4577,6 +4647,7 @@ end
     local http = game:GetService("HttpService")
     tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,
         battle=function() return tourPolicy.battle(fightRenderer,getupvalues) end,
+        draftRules=function() return importModule(RS.Shared.TournamentDraftConfig) end,
         cleanup=cleanupTasks, alive=function() return alive and not Kamio.Unloaded end,
         now=os.clock, wait=task.wait, spawn=task.spawn,
         cards=function()
