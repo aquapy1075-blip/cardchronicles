@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.46"
+local SCRIPT_VERSION = "1.47"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1979,16 +1979,189 @@ do
         end
         return {}
     end
-    local function shouldEndInfinite(state, weather)
-        if not infiniteTools.enabled or type(state) ~= "table" or state.isInfiniteMode ~= true
-            or state.endRequested or not state.fightId then return false end
-        local floor = tonumber(state.floor)
-        if not floor or floor < infiniteTools.minFloor then return false end
-        for name, on in pairs(infiniteTools.weathers) do
-            if on and normalize(name) == normalize(weather) then return true end
+    local rollToggle=weatherTab:AddToggle("CCInfiniteAutoRoll",{
+        Title="Auto roll weather",Default=false,
+        Description="Requires Auto end Infinite. At the roll floor, switch to the targets below. Uses Weather Potions for the entire server."})
+    local rollFloor=weatherTab:AddInput("CCInfiniteRollFloor",{
+        Title="Start rolling at floor",Default="100",Numeric=true,Finished=true})
+    local rollBatch=weatherTab:AddInput("CCInfiniteRollBatch",{
+        Title="Pots per roll (1–6)",Default="1",Numeric=true,Finished=true})
+    local rollMax=weatherTab:AddInput("CCInfiniteRollMax",{
+        Title="Max pots per Infinite run (0 = no spending)",Default="0",Numeric=true,Finished=true})
+    local rollTargets=weatherTab:AddDropdown("CCInfiniteRollWeathers",{
+        Title="Roll and end in weather",Values=values(),Multi=true,Default={}})
+    rollTargets._ccOrder=table.concat(values(),"\n")
+    table.insert(weatherTools.dropdowns,rollTargets)
+    local rollSummary=weatherTab:AddParagraph({Title="Weather roll status",Content="Off"})
+    local makeRoll=(function()
+-- BEGIN INFINITE WEATHER
+-- Infinite changes fightId every floor. Track a run by slot and floor progression.
+return function(ctx)
+    local runs={}
+    local function number(value,min,max)
+        local n=tonumber(value)
+        if n and n>=min and n<=max and n%1==0 then return n end
+    end
+    local function selected(list,key)
+        for name,on in pairs(list or {}) do
+            if on and ctx.normalize(name)==key then return true end
         end
         return false
     end
+    local function track(slot,state,now)
+        local r=runs[slot]
+        if not r then
+            r=ctx.load(slot) or {used=0}
+            runs[slot]=r
+        end
+        if not state then
+            if not ctx.transition(slot) then r.missing=r.missing or now else r.missing=nil end
+            return r
+        end
+        local floor=tonumber(state.floor)
+        if not floor or floor<1 then return r end
+        local changed=state.fightId~=r.id
+        if changed and r.floor and (r.finished or floor<r.floor or
+            (floor==r.floor and r.missing and now-r.missing>=4)) then
+            r={used=0}
+            runs[slot]=r
+        end
+        r.missing=nil
+        if changed or floor~=r.floor then
+            r.start=r.start or now
+            r.first=r.first or floor
+            r.floor,r.id=floor,state.fightId
+            ctx.save(slot,r)
+        end
+        return r
+    end
+    local function finish(slot,state,reason)
+        if not state or not state.isInfiniteMode or not state.fightId or not tonumber(state.floor) then return end
+        local now=ctx.now()
+        local r=track(slot,state,now)
+        if r.finished or not r.start then return end
+        r.finished=true
+        r.pending=nil
+        ctx.save(slot,r)
+        ctx.record({slot=slot,started=r.start,ended=now,first=r.first,floor=r.floor,
+            reason=reason,weather=ctx.weather(),pots=r.used})
+    end
+    local function update(opts,states)
+        local now,key=ctx.now(),ctx.weather()
+        local ends,eligible,lines={},{},{}
+        local start=number(opts.start,1,1e12)
+        local batch=number(opts.batch,1,6)
+        local max=number(opts.max,1,1e12)
+        local rolling=opts.enabled and opts.roll
+        local waiting
+        local balance
+        if rolling then balance=ctx.stock() end
+        for slot=1,2 do
+            local state=states[slot]
+            if state and not state.isInfiniteMode then state=nil end
+            local r=track(slot,state,now)
+            if r.pending and rolling then
+                local p=r.pending
+                local charged=balance and balance<=p.before-p.amount
+                local synced=key~=p.key or ctx.weatherAt()>=p.sent
+                if charged and now-p.sent>=2 and (synced or now-p.sent>=6) then
+                    r.pending=nil
+                    ctx.save(slot,r)
+                elseif state or now-p.sent<12 then
+                    waiting=if now-p.sent>=12 then "No inventory confirmation • rolling paused"
+                        else "Waiting for inventory and weather"
+                end
+            end
+            if not state or not state.fightId or state.endRequested or r.finished then continue end
+            local floor=tonumber(state.floor)
+            if not floor or floor<1 then continue end
+            local late=rolling and start and floor>=start
+            if rolling then
+                table.insert(lines,("Slot %d • %d / %s pots reserved this run"):format(slot,r.used,max or "—"))
+            end
+            if not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
+            if selected(if late then opts.targets else opts.early,key) then
+                ends[slot]=true
+            elseif late then
+                table.insert(eligible,slot)
+            end
+        end
+        local function done(msg)
+            if rolling then
+                table.insert(lines,"Weather Potions: "..tostring(balance or "unknown"))
+            end
+            table.insert(lines,msg)
+            return ends,table.concat(lines,"\n")
+        end
+        if not opts.roll then return done("Off") end
+        if not opts.enabled then return done("Enable Auto end Infinite first") end
+        if next(ends) then return done("Target reached • ending Infinite") end
+        if not start then return done("Enter a positive whole floor") end
+        if not next(opts.targets or {}) then return done("Select at least one roll target") end
+        if not batch then return done("Enter 1 to 6 pots per roll") end
+        if not max then return done("Set a positive max per run to spend pots") end
+        if #eligible==0 then return done("Waiting for Infinite floor "..math.max(opts.minFloor,start)) end
+        if waiting then return done(waiting) end
+        if not balance or balance<1 then return done("No Weather Potions available or inventory not ready") end
+        for _,slot in ipairs(eligible) do
+            local r,state=runs[slot],states[slot]
+            local amount=math.min(batch,max-r.used,balance)
+            if amount<1 then continue end
+            if not ctx.current(slot,state) or ctx.weather()~=key then return done("Rechecking battle and weather") end
+            -- Reserve before sending. An ambiguous response must never spend
+            -- the same allowance twice, including on a script reload.
+            r.used+=amount
+            r.pending={before=balance,amount=amount,key=key,sent=now}
+            ctx.save(slot,r)
+            local ok=pcall(ctx.send,amount)
+            if not ok then return done("Roll request failed • waiting for confirmation") end
+            return done(("Requested %d • slot %d now at %d / %d"):format(amount,slot,r.used,max))
+        end
+        return done("Max pots reached • waiting for target weather")
+    end
+    return update,finish
+end
+-- END INFINITE WEATHER
+    end)()
+    local weatherAt=0
+    local function serverTime() return workspace:GetServerTimeNow() end
+    local function weatherKey() return normalize(client.GetActiveWeatherKey()) end
+    local itemUI
+    local function stock()
+        if not itemUI then itemUI=importModule(modules.ItemUI_client) end
+        for _,v in pairs(getupvalues(itemUI.ApplyItemSync)) do
+            if type(v)=="table" and type(v.weather_potion)=="number" then
+                return math.max(0,math.floor(v.weather_potion))
+            end
+        end
+        return 0
+    end
+    local recordRun
+    local rollUpdate,finishRun=makeRoll({
+        record=function(row) recordRun(row) end,
+        now=serverTime,weather=weatherKey,normalize=normalize,
+        weatherAt=function() return weatherAt end,
+        stock=function()
+            local ok,n=pcall(stock)
+            if ok then return n end
+        end,
+        transition=function(slot) return fightRenderer.IsExpectingNextFloor(slot) end,
+        load=function(slot)
+            local saved=player:GetAttribute("_CCInfPots"..slot)
+            if saved then return http:JSONDecode(saved) end
+        end,
+        save=function(slot,r)
+            player:SetAttribute("_CCInfPots"..slot,http:JSONEncode(r))
+        end,
+        current=function(slot,state)
+            local now=rendererStates()[slot]
+            return alive and complete and not Kamio.Unloaded and infiniteTools.enabled and rollToggle.Value
+                and now==state and now.isInfiniteMode and not now.endRequested and fightRenderer.HasFight(slot)
+        end,
+        send=function(amount)
+            packets.ItemUseRequest:Fire({itemId="weather_potion",useCount=amount})
+        end,
+    })
     local makeEnd = (function()
 -- BEGIN INFINITE END
 -- Both the automatic and confirmed manual paths must still refer to the same battle.
@@ -1999,7 +2172,7 @@ return function(ctx)
             and state.isInfiniteMode == true and not state.endRequested
             and ctx.read()[slot] == state and ctx.active(slot)
     end
-    local function request(slot, state, id)
+    local function request(slot, state, id, reason)
         if not current(slot, state, id) then return false, "Battle changed or already ending." end
         if (nextTry[slot] or 0) > os.clock() then return false, "Please wait before trying again." end
         nextTry[slot] = os.clock() + 10
@@ -2010,6 +2183,7 @@ return function(ctx)
             return false, "End request failed. Check the battle before retrying."
         end
         -- A UI cleanup error must not trigger another end request.
+        if ctx.ended then pcall(ctx.ended,slot,state,reason or "Manual end") end
         pcall(function()
             if ctx.alive() and ctx.read()[slot] == state and state.fightId == id then
                 ctx.cancel(slot)
@@ -2047,6 +2221,7 @@ end
         Kamio:Notify({Title = "End Infinite", Content = message, Duration = 5})
     end
     local endRun, promptEnd = makeEnd({
+        ended=finishRun,
         alive = function() return alive and not Kamio.Unloaded end,
         read = rendererStates, active = fightRenderer.HasFight,
         send = function(slot) packets.FightEndRequest:Fire(slot) end,
@@ -2059,26 +2234,131 @@ end
             setthreadidentity(8)
             if not pcall(promptEnd) then endNotice("Could not read Infinite. No end request sent.") end
         end})
+    do
+        local initHistory=(function()
+-- BEGIN INFINITE HISTORY
+-- Observe terminal events before the renderer clears the slot. A win
+-- transitions to a new fightId and is still part of the same Infinite run.
+return function(ctx)
+    local renderer=ctx.renderer
+    local rows={}
+    local ok,prior=pcall(ctx.load)
+    if ok and type(prior)=="table" then
+        for _,r in ipairs(prior) do
+            if type(r)=="table" and type(r.floor)=="number" and type(r.started)=="number"
+                and type(r.ended)=="number" and type(r.reason)=="string" and #rows<20 then
+                table.insert(rows,r)
+            end
+        end
+    end
+    local expanded=false
+    local saved=ok
+    local function render()
+        local lines={}
+        for i=1,math.min(#rows,if expanded then 20 else 5) do
+            local r=rows[i]
+            local secs=math.max(0,math.floor(r.ended-r.started))
+            local time=os.date("!%d %b %H:%M:%S",math.floor(r.ended)+7*3600)
+            local elapsed=("%02d:%02d:%02d"):format(math.floor(secs/3600),math.floor(secs/60)%60,secs%60)
+            if (r.first or 1)>1 then elapsed..=" tracked from floor "..r.first end
+            table.insert(lines,("%s • %s • Floor %d\n%s • %s • %d pots reserved"):format(
+                time,r.reason,r.floor,elapsed,ctx.label(r.weather),r.pots or 0))
+        end
+        if #rows==0 then table.insert(lines,"No completed Infinite runs recorded yet.") end
+        if not saved then table.insert(lines,"History file unavailable • session only") end
+        ctx.render(table.concat(lines,"\n"))
+    end
+    local function record(row)
+        table.insert(rows,1,row)
+        if #rows>20 then table.remove(rows) end
+        ctx.defer(function()
+            if ok then saved=pcall(ctx.save,rows) end
+            if ctx.alive() then render() end
+        end)
+    end
+    local function capture(slot,event,closing)
+        if not ctx.alive() then return end
+        local state=ctx.read()[slot]
+        if not state or not state.isInfiniteMode or not state.fightId then return end
+        if event and event.fightId and event.fightId~=state.fightId then return end
+        if state.endRequested then
+            ctx.finish(slot,state,"Manual end")
+        elseif not closing and event and event.winner and event.winner~="p1" then
+            ctx.finish(slot,state,if event.winner=="p2" then "Loss" else "Ended")
+        end
+    end
+    local onEnd,close=renderer.OnFightEnd,renderer.Close
+    local function observedEnd(slot,event,...)
+        pcall(capture,slot,event,false)
+        return onEnd(slot,event,...)
+    end
+    local function observedClose(slot,...)
+        pcall(capture,slot,nil,true)
+        return close(slot,...)
+    end
+    table.insert(ctx.cleanup,function()
+        if renderer.OnFightEnd==observedEnd then renderer.OnFightEnd=onEnd end
+        if renderer.Close==observedClose then renderer.Close=close end
+    end)
+    renderer.OnFightEnd=observedEnd
+    renderer.Close=observedClose
+    render()
+    return record,function() expanded=not expanded; render() end
+end
+-- END INFINITE HISTORY
+        end)()
+        local folder="CardChronicles/MultiBoss/"..player.UserId
+        local historyPath=folder.."/infinite-history.json"
+        local summary=weatherTab:AddParagraph({Title="Infinite history • end time (UTC+7)",Content="Loading"})
+        local expand
+        recordRun,expand=initHistory({
+            renderer=fightRenderer,read=rendererStates,finish=finishRun,cleanup=cleanupTasks,
+            alive=function() return alive and not Kamio.Unloaded end,
+            defer=function(fn) task.defer(function() setthreadidentity(8); fn() end) end,
+            label=function(key)
+                local row=weatherTools.rows[normalize(key)]
+                return if row then row.name else tostring(key or "Clear")
+            end,
+            render=function(text) summary:SetDesc(text) end,
+            load=function()
+                if isfile(historyPath) then return http:JSONDecode(readfile(historyPath)) end
+                return {}
+            end,
+            save=function(rows)
+                for _,dir in ipairs({"CardChronicles","CardChronicles/MultiBoss",folder}) do
+                    if not isfolder(dir) then makefolder(dir) end
+                end
+                writefile(historyPath,http:JSONEncode(rows))
+            end,
+        })
+        weatherTab:AddButton({Title="Show 5 / 20 recent runs",Callback=expand})
+    end
     local function updateInfinite()
         local weather = client.GetActiveWeatherKey()
         local row = weatherTools.rows[normalize(weather)]
         infiniteTools.weather = row and row.name or tostring(weather or "Clear")
         local states = rendererStates()
         local lines = {"Weather: " .. infiniteTools.weather}
-        local slots = {}
+        local slots,active = {},{}
         for slot = 1, 2 do
             local state = states[slot]
             if type(state) == "table" and state.isInfiniteMode == true and fightRenderer.HasFight(slot) then
+                active[slot]=state
                 slots[slot] = {floor = tonumber(state.floor), fightId = state.fightId}
                 table.insert(lines, "Slot " .. slot .. " | Infinite floor: " .. tostring(state.floor or "Unknown"))
             end
         end
         infiniteTools.slots = slots
+        local ends,report=rollUpdate({
+            enabled=complete and infiniteTools.enabled,minFloor=infiniteTools.minFloor,early=infiniteTools.weathers,
+            roll=rollToggle.Value,start=rollFloor.Value,batch=rollBatch.Value,max=rollMax.Value,targets=rollTargets.Value,
+        },active)
+        rollSummary:SetDesc(report)
         infiniteTools.note = if not infiniteTools.enabled then "Off" else if next(slots) then "Waiting for selected weather and minimum floor" else "Waiting for Infinite"
         for slot = 1, 2 do
             local state = states[slot]
-            if shouldEndInfinite(state, client.GetActiveWeatherKey()) then
-                local _, message = endRun(slot, state, state.fightId)
+            if ends[slot] and alive and infiniteTools.enabled and weatherKey()==normalize(weather) then
+                local _, message = endRun(slot, state, state.fightId,"Auto end")
                 infiniteTools.note = message
             end
         end
@@ -2209,7 +2489,10 @@ end
         end
     end
     for _, packet in ipairs({packets.WeatherSync, packets.WeatherUpdate}) do
-        table.insert(connections, packet.OnClientEvent:Connect(observe))
+        table.insert(connections, packet.OnClientEvent:Connect(function(data)
+            weatherAt=serverTime()
+            observe(data)
+        end))
     end
     local function readCurrentWeather()
         -- The cache can become ready after script/config initialization.
@@ -5064,7 +5347,8 @@ local configOK, configError = pcall(function()
                 or option.idx == "CCDungeon_rearPriority" or option.idx == "CCDungeon_supportPriority" then return 0 end
             if option.idx == "CCMultiEnabled" then return 4 end
             if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" or option.idx == "CCAutoGiftPickup" then return 3 end
-            if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers" then return 3 end
+            if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers"
+                or option.idx == "CCInfiniteRollWeathers" or option.idx=="CCInfiniteAutoRoll" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
         end
@@ -5161,9 +5445,10 @@ function T.prepare(data, manager)
         if not seen[id] then return "unchanged" end
         return if seen[id].value then "ON" else "OFF"
     end
-    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s\nGift pickup: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s",
+    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s\nGift pickup: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s\nWeather potions: %s | Max per run: %s",
         #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoGiftPickup"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
-        flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"))
+        flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"),flag("CCInfiniteAutoRoll"),
+        if seen.CCInfiniteRollMax then seen.CCInfiniteRollMax.text else "unchanged")
 end
 
 function T.apply(manager, objects)

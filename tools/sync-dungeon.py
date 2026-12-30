@@ -5,7 +5,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 target = root / 'multi-boss-fluent.luau'
 text = target.read_text(encoding='utf-8')
-for name in ['EVENT CYCLE', 'ELF NAVIGATION', 'GIFT PICKUP', 'RECONNECT', 'KAMIO MINT', 'DUNGEON POLICY', 'DUNGEON VISIBILITY', 'DUNGEON RUNTIME', 'CONFIG TRANSFER', 'INFINITE END', 'TOURNAMENT POLICY', 'TOURNAMENT RUNTIME']:
+for name in ['EVENT CYCLE', 'ELF NAVIGATION', 'GIFT PICKUP', 'RECONNECT', 'KAMIO MINT', 'DUNGEON POLICY', 'DUNGEON VISIBILITY', 'DUNGEON RUNTIME', 'CONFIG TRANSFER', 'INFINITE END', 'INFINITE WEATHER', 'INFINITE HISTORY', 'TOURNAMENT POLICY', 'TOURNAMENT RUNTIME']:
     start = f'-- BEGIN {name}\n'
     end = f'-- END {name}'
     source = (root / (name.lower().replace(' ', '-') + '.luau')).read_text(encoding='utf-8').rstrip() + '\n'

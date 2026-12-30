@@ -6,7 +6,7 @@ return function(ctx)
             and state.isInfiniteMode == true and not state.endRequested
             and ctx.read()[slot] == state and ctx.active(slot)
     end
-    local function request(slot, state, id)
+    local function request(slot, state, id, reason)
         if not current(slot, state, id) then return false, "Battle changed or already ending." end
         if (nextTry[slot] or 0) > os.clock() then return false, "Please wait before trying again." end
         nextTry[slot] = os.clock() + 10
@@ -17,6 +17,7 @@ return function(ctx)
             return false, "End request failed. Check the battle before retrying."
         end
         -- A UI cleanup error must not trigger another end request.
+        if ctx.ended then pcall(ctx.ended,slot,state,reason or "Manual end") end
         pcall(function()
             if ctx.alive() and ctx.read()[slot] == state and state.fightId == id then
                 ctx.cancel(slot)
