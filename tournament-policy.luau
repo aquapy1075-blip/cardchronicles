@@ -206,6 +206,66 @@ function P.start(p,s)
         count=#deaths,previous=(deaths[#deaths] or {}).t,targets=p.targets,tags=p.tags,lines=p.lines,
         carry=p.carry,relic=p.relic,omit=p.omit}
 end
+
+-- The deck can remain locked outside combat. A hidden battle is still a
+-- battle, and Infinite may own the other slot throughout the entire climb.
+function P.battle(renderer,inspect)
+    local busy=0
+    local states
+    if inspect then
+        local ok,values=pcall(inspect,renderer.HasFight)
+        if ok and type(values)=="table" then
+            for _,value in pairs(values) do
+                if type(value)=="table" then
+                    for slot=1,2 do
+                        local state=value[slot]
+                        if type(state)=="table" and state.fightType and state.fightId then states=value; break end
+                    end
+                end
+                if states then break end
+            end
+        end
+    end
+    local unknown=false
+    for slot=1,2 do
+        if renderer.HasFight(slot) then
+            busy+=1
+            local state=states and states[slot]
+            if type(state)~="table" or not state.fightType then unknown=true
+            elseif state.fightType=="tournament" then return "running" end
+        elseif renderer.IsExpectingNextFloor and renderer.IsExpectingNextFloor(slot) then
+            busy+=1
+        end
+    end
+    if busy==2 then return "full" end
+    return if unknown then "unknown" else "free"
+end
+
+function P.adopt(s,defs,base,axis,history)
+    local deck=s.deck
+    if not deck or not deck.attack or #deck.attack==0 then return end
+    local plan=P.select(s,defs,base,axis,history)
+    local support=deck.support or {}
+    local gear=s.loadout or {}
+    if not plan or table.concat(plan.attack,",")~=table.concat(deck.attack,",")
+        or table.concat(plan.support,",")~=table.concat(support,",") or plan.relic~=gear.relic
+        or ((gear.const or {})[plan.omit] or 0)>0 then
+        local function label(id)
+            local d=defs[tonumber(id)]
+            return if d then d.name else tostring(id or "No support")
+        end
+        plan={name="Current team",attack=deck.attack,targets=table.clone(deck.attack),lines={},tags=0,
+            relic=gear.relic or "relic_none",carry=label(deck.attack[1]),
+            key="Current/"..table.concat(deck.attack,",").."/"..table.concat(support,",")}
+        for i,id in ipairs(deck.attack) do
+            table.insert(plan.lines,("%d. %s  +  %s"):format(i,label(id),label(support[i])))
+            plan.tags+=math.sign((axis(id,s.axes or {}) or 1)-1)
+        end
+    end
+    local active=P.start(plan,s)
+    active.locked=true
+    return active
+end
 function P.ranking(board,userId)
     local rank,cut
     for i,row in ipairs(board.rows or {}) do

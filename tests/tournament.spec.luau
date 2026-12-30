@@ -21,6 +21,14 @@ end
 local function axis(id) return if id==3 or id==7 then 0.9 else 1.12 end
 local s=state()
 local first=P.select(s,defs,base,axis,{})
+local slots={{fightType="infinite",fightId=1}}
+local renderer={HasFight=function(i)return slots[i]~=nil end,IsExpectingNextFloor=function()return false end}
+local function inspect()return {slots}end
+assert(P.battle(renderer,inspect)=="free" and P.battle(renderer,nil)=="unknown")
+slots[2]={fightType="tournament",fightId=2}
+assert(P.battle(renderer,inspect)=="running")
+slots[2].fightType="boss"
+assert(P.battle(renderer,inspect)=="full")
 assert(first.name=="Sustain" and first.attack[1]==1 and first.attack[2]==2 and first.support[2]==101)
 assert(first.relic=="relic_evolution" and first.omit=="HP_DODGE")
 assert(not table.find(first.attack,12) and not table.find(first.support,106))
@@ -103,6 +111,13 @@ local function fixture(start,saved)
     end)
     packet("RelicEquip",function(id) assert(not f.s.deckLocked); f.s.loadout.relic=id end)
     packet("EnterRun",function(a)
+        if f.s.deckLocked then
+            assert(f.mode=="free" and table.concat(a.attack,",")==table.concat(f.s.deck.attack,","))
+            assert(table.concat(a.support,",")==table.concat(f.s.deck.support,","))
+            f.resumes=(f.resumes or 0)+1
+            if not f.stall then f.mode="running" end
+            return
+        end
         assert(not f.s.deckLocked and f.s.loadout.constUsed==25 and f.s.loadout.relic)
         f.entries+=1
         f.s.deck=a
@@ -110,6 +125,7 @@ local function fixture(start,saved)
     end)
     packet("DraftChoose",function(a) f.draft=a; f.picks=(f.picks or 0)+1 end)
     init({tab=tab,packets=packets,policy=P,base=base,cleanup={},userId=7,
+        battle=function()return f.mode or (if f.s.deckLocked then "running" else "free")end,
         alive=function()return true end,now=function()return f.time end,
         load=function()return f.saved end,save=function(data)f.saved=data; f.writes+=1; return true end,
         cards=function()return defs,axis end,spawn=function(fn)f.co=coroutine.create(fn)end,wait=coroutine.yield})
@@ -167,6 +183,41 @@ manual.s.deckLocked=false
 manual.s.submitOpen=false
 manual:step(4)
 assert(manual.s.loadout.constUsed==0)
+local locked=fixture(state())
+locked.s.deckLocked=true
+locked.s.floor=6
+locked.s.deck={attack={1,2,3,4,5},support={102,101,103,104,105}}
+locked.mode="full"
+locked.toggle:SetValue(true)
+locked:step(5)
+assert(not locked.resumes and locked.saved.active.start==6)
+locked.mode="free"
+locked:step(2)
+assert(not locked.resumes)
+locked.s.floor=7
+locked:step(2)
+assert(not locked.resumes)
+locked:step(8)
+assert(locked.resumes==1 and locked.entries==0 and locked.s.loadout.constUsed==0)
+locked.s.floor=25
+locked.s.draft.rows={{milestone=25,offers={{id="attuned"},{id="executioner"},{id="ironhide"}}}}
+locked:step(4)
+assert(locked.picks==1 and locked.draft.option==1)
+locked.mode="free"
+locked.stall=true
+locked:step(6)
+assert(locked.resumes==2)
+locked.toggle:SetValue(false)
+locked:step(25)
+assert(locked.resumes==2)
+local full=fixture(state())
+full.mode="full"
+full.toggle:SetValue(true)
+full:step(12)
+assert(full.entries==0)
+full.mode="free"
+full:step(1)
+assert(full.entries==1)
 local rejected=fixture(state())
 rejected.reject=true
 rejected.toggle:SetValue(true)

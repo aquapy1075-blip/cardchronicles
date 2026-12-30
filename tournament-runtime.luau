@@ -11,6 +11,7 @@ return function(ctx)
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,handled,rankChecked,unconfirmed,failed={}, {},false,0,0
     local liveOffer,link
+    local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
     local function note(message)
         if live() then status:SetDesc(message) end
@@ -30,6 +31,10 @@ return function(ctx)
     end
     local function showPlan(p)
         team:SetDesc(table.concat(p.lines,"\n"))
+        if not p.omit then
+            gear:SetDesc("Current team • "..p.relic:sub(7).." • Keeping equipped stars")
+            return
+        end
         local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
             "\nMax all paths except "..omit)
@@ -57,6 +62,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(handled)
+        quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
     end
@@ -107,6 +113,47 @@ return function(ctx)
             if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
         return true
     end
+    local function continueRun(s)
+        if not s.deck or not s.deck.attack or #s.deck.attack==0 then
+            note("Waiting for the locked team")
+            return 3
+        end
+        if not memory.active then
+            if not defs then defs,axis=ctx.cards() end
+            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent)
+            save()
+            displayResults()
+        end
+        showPlan(memory.active)
+        local delay=draft(s,memory.active)
+        if delay then quietSince=nil; return delay end
+        if not standings(s) or not live() then return 5 end
+        local mode=ctx.battle()
+        local now=ctx.now()
+        if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
+        lastFloor=s.floor
+        if mode=="running" then
+            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            return 3
+        end
+        if mode=="full" then note("Waiting for a free battle slot"); return 3 end
+        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
+        -- Allow transitions, a delayed first wave and server-side draft settlement.
+        -- When the renderer cannot identify a fight, require a longer stall.
+        quietSince=quietSince or now
+        if now<resumeAfter or now-quietSince<(if mode=="unknown" then 30 else 6) then
+            note("Checking for the next fight • Floor "..(s.floor+1))
+            return 3
+        end
+        local deck=s.pendingDeck or s.deck
+        if not deck.attack or #deck.attack==0 then return 3 end
+        resumeAfter=now+15
+        note("Resuming • Floor "..(s.floor+1))
+        local entry=call("TournamentEnterRun",{attack=deck.attack,support=deck.support or {}})
+        if not entry then return 12 end
+        return 3
+    end
     local function tick()
         local s=call("TournamentGetState")
         if not s or not live() then return 7 end
@@ -130,19 +177,8 @@ return function(ctx)
             return 3
         end
         unconfirmed=0
-        if s.deckLocked then
-            if not memory.active then
-                standings(s)
-                note("Existing run • waiting for it to finish")
-                return 5
-            end
-            showPlan(memory.active)
-            local delay=draft(s,memory.active)
-            if delay then return delay end
-            if not standings(s) then return 5 end
-            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Climbing • "..memory.active.name)
-            return 3
-        end
+        if s.deckLocked then return continueRun(s) end
+        quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
         if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
@@ -169,6 +205,8 @@ return function(ctx)
             end
         end
         pending={}
+        local mode=ctx.battle()
+        if mode=="full" or mode=="running" then note("Waiting for a free battle slot"); return 3 end
         note("Entering • "..p.name)
         local entry=call("TournamentEnterRun",{attack=p.attack,support=p.support})
         if not entry then return 10 end
@@ -179,6 +217,7 @@ return function(ctx)
     end
     enable:OnChanged(function(on)
         rankChecked=false
+        quietSince=nil
         if not on then
             liveOffer=nil
             status:SetDesc("Off")

@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.39"
+local SCRIPT_VERSION = "1.40"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4218,6 +4218,66 @@ function P.start(p,s)
         count=#deaths,previous=(deaths[#deaths] or {}).t,targets=p.targets,tags=p.tags,lines=p.lines,
         carry=p.carry,relic=p.relic,omit=p.omit}
 end
+
+-- The deck can remain locked outside combat. A hidden battle is still a
+-- battle, and Infinite may own the other slot throughout the entire climb.
+function P.battle(renderer,inspect)
+    local busy=0
+    local states
+    if inspect then
+        local ok,values=pcall(inspect,renderer.HasFight)
+        if ok and type(values)=="table" then
+            for _,value in pairs(values) do
+                if type(value)=="table" then
+                    for slot=1,2 do
+                        local state=value[slot]
+                        if type(state)=="table" and state.fightType and state.fightId then states=value; break end
+                    end
+                end
+                if states then break end
+            end
+        end
+    end
+    local unknown=false
+    for slot=1,2 do
+        if renderer.HasFight(slot) then
+            busy+=1
+            local state=states and states[slot]
+            if type(state)~="table" or not state.fightType then unknown=true
+            elseif state.fightType=="tournament" then return "running" end
+        elseif renderer.IsExpectingNextFloor and renderer.IsExpectingNextFloor(slot) then
+            busy+=1
+        end
+    end
+    if busy==2 then return "full" end
+    return if unknown then "unknown" else "free"
+end
+
+function P.adopt(s,defs,base,axis,history)
+    local deck=s.deck
+    if not deck or not deck.attack or #deck.attack==0 then return end
+    local plan=P.select(s,defs,base,axis,history)
+    local support=deck.support or {}
+    local gear=s.loadout or {}
+    if not plan or table.concat(plan.attack,",")~=table.concat(deck.attack,",")
+        or table.concat(plan.support,",")~=table.concat(support,",") or plan.relic~=gear.relic
+        or ((gear.const or {})[plan.omit] or 0)>0 then
+        local function label(id)
+            local d=defs[tonumber(id)]
+            return if d then d.name else tostring(id or "No support")
+        end
+        plan={name="Current team",attack=deck.attack,targets=table.clone(deck.attack),lines={},tags=0,
+            relic=gear.relic or "relic_none",carry=label(deck.attack[1]),
+            key="Current/"..table.concat(deck.attack,",").."/"..table.concat(support,",")}
+        for i,id in ipairs(deck.attack) do
+            table.insert(plan.lines,("%d. %s  +  %s"):format(i,label(id),label(support[i])))
+            plan.tags+=math.sign((axis(id,s.axes or {}) or 1)-1)
+        end
+    end
+    local active=P.start(plan,s)
+    active.locked=true
+    return active
+end
 function P.ranking(board,userId)
     local rank,cut
     for i,row in ipairs(board.rows or {}) do
@@ -4274,6 +4334,7 @@ return function(ctx)
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,handled,rankChecked,unconfirmed,failed={}, {},false,0,0
     local liveOffer,link
+    local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
     local function note(message)
         if live() then status:SetDesc(message) end
@@ -4293,6 +4354,10 @@ return function(ctx)
     end
     local function showPlan(p)
         team:SetDesc(table.concat(p.lines,"\n"))
+        if not p.omit then
+            gear:SetDesc("Current team • "..p.relic:sub(7).." • Keeping equipped stars")
+            return
+        end
         local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
             "\nMax all paths except "..omit)
@@ -4320,6 +4385,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(handled)
+        quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
     end
@@ -4370,6 +4436,47 @@ return function(ctx)
             if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
         return true
     end
+    local function continueRun(s)
+        if not s.deck or not s.deck.attack or #s.deck.attack==0 then
+            note("Waiting for the locked team")
+            return 3
+        end
+        if not memory.active then
+            if not defs then defs,axis=ctx.cards() end
+            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent)
+            save()
+            displayResults()
+        end
+        showPlan(memory.active)
+        local delay=draft(s,memory.active)
+        if delay then quietSince=nil; return delay end
+        if not standings(s) or not live() then return 5 end
+        local mode=ctx.battle()
+        local now=ctx.now()
+        if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
+        lastFloor=s.floor
+        if mode=="running" then
+            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            return 3
+        end
+        if mode=="full" then note("Waiting for a free battle slot"); return 3 end
+        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
+        -- Allow transitions, a delayed first wave and server-side draft settlement.
+        -- When the renderer cannot identify a fight, require a longer stall.
+        quietSince=quietSince or now
+        if now<resumeAfter or now-quietSince<(if mode=="unknown" then 30 else 6) then
+            note("Checking for the next fight • Floor "..(s.floor+1))
+            return 3
+        end
+        local deck=s.pendingDeck or s.deck
+        if not deck.attack or #deck.attack==0 then return 3 end
+        resumeAfter=now+15
+        note("Resuming • Floor "..(s.floor+1))
+        local entry=call("TournamentEnterRun",{attack=deck.attack,support=deck.support or {}})
+        if not entry then return 12 end
+        return 3
+    end
     local function tick()
         local s=call("TournamentGetState")
         if not s or not live() then return 7 end
@@ -4393,19 +4500,8 @@ return function(ctx)
             return 3
         end
         unconfirmed=0
-        if s.deckLocked then
-            if not memory.active then
-                standings(s)
-                note("Existing run • waiting for it to finish")
-                return 5
-            end
-            showPlan(memory.active)
-            local delay=draft(s,memory.active)
-            if delay then return delay end
-            if not standings(s) then return 5 end
-            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Climbing • "..memory.active.name)
-            return 3
-        end
+        if s.deckLocked then return continueRun(s) end
+        quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
         if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
@@ -4432,6 +4528,8 @@ return function(ctx)
             end
         end
         pending={}
+        local mode=ctx.battle()
+        if mode=="full" or mode=="running" then note("Waiting for a free battle slot"); return 3 end
         note("Entering • "..p.name)
         local entry=call("TournamentEnterRun",{attack=p.attack,support=p.support})
         if not entry then return 10 end
@@ -4442,6 +4540,7 @@ return function(ctx)
     end
     enable:OnChanged(function(on)
         rankChecked=false
+        quietSince=nil
         if not on then
             liveOffer=nil
             status:SetDesc("Off")
@@ -4477,6 +4576,7 @@ end
     local path = folder .. "/tournament.json"
     local http = game:GetService("HttpService")
     tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,
+        battle=function() return tourPolicy.battle(fightRenderer,getupvalues) end,
         cleanup=cleanupTasks, alive=function() return alive and not Kamio.Unloaded end,
         now=os.clock, wait=task.wait, spawn=task.spawn,
         cards=function()
