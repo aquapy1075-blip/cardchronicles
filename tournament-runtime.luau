@@ -12,7 +12,7 @@ return function(ctx)
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
     local drafts,rules={},nil
-    local waveFloor,match
+    local waveFloor,match,gluttonyRejected
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
@@ -65,7 +65,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(drafts)
-        waveFloor,match=nil,nil
+        waveFloor,match,gluttonyRejected=nil,nil,nil
         quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
@@ -248,7 +248,7 @@ return function(ctx)
             local ok,info=pcall(ctx.matchup,s)
             waveFloor,match=waveKey,if ok then info else nil
         end
-        local p=P.select(s,defs,ctx.base,axis,memory.recent,match)
+        local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
         local delay=draft(s,p,rows)
@@ -264,7 +264,13 @@ return function(ctx)
                 end
                 pending={action=signature,at=ctx.now()}
                 note("Preparing "..p.name.." • "..tostring(s.loadout.constUsed or 0).."/25 stars")
-                if not call(name,arg) then return 12 end
+                local result,reason=call(name,arg)
+                if not result then
+                    if name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
+                        gluttonyRejected=s.floor
+                    end
+                    return 12
+                end
                 return 1.5
             end
         end

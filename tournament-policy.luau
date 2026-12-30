@@ -144,6 +144,7 @@ local function planFor(attacks,available,cap,mod,build,variant)
     -- and the off-field helpers keep their bonuses while the carry attacks.
     local targets=table.clone(chosen)
     local function target(v)
+        if v.finisher then return math.huge end
         return v.score - (if v.rear then 230 elseif v.first then 100 elseif v.badLead then 85 else 0)
     end
     table.sort(targets,function(a,b)
@@ -170,6 +171,7 @@ local function planFor(attacks,available,cap,mod,build,variant)
         if best then v.support=table.remove(supports,best) end
     end
     local function order(v)
+        if v.finisher then return 6 end
         if not v.support then return 5 end -- same packing as the in-game picker
         if v.badLead then return if v.fast and v.needHits and v.name~="Majin Warrior" then 2.5 else 3.5 end
         if v.first then return 1 end
@@ -292,7 +294,48 @@ local function relicFor(p,match,loss)
     if ratio then p.comparison=("Estimated enemy / team stats: %.2fx"):format(ratio) end
 end
 
-function P.select(s,defs,base,axis,history,match)
+-- Try a dedicated last-slot carry after two stalled attempts. The tournament
+-- picker accepts only a relic ID, so the slot here describes party order.
+local finishers={
+    ["Grim Reaper"]=35, ["The Last Vampire"]=38, ["Majin Warrior"]=55,
+    ["Restructurer"]=40, ["Star Of Ruin"]=30, ["The Struggler"]=25,
+    ["Blood Reaper"]=30, Noir=35, ["Cosmic Entity"]=35,
+}
+local function lastStand(cards,supports,cap,mod,loss,match)
+    if cap<4 or #supports<cap or loss.count<2 or loss.relics.relic_gluttony then return end
+    local candidates,carry,high={},nil,-math.huge
+    for _,card in ipairs(cards) do
+        -- Retreating openers can move behind the intended finisher.
+        if card.first then continue end
+        local v=table.clone(card)
+        counterScore(v,match)
+        v.score-=math.min(48,12*(loss.cards[v.id] or 0))
+        local weight=finishers[v.name]
+        if weight and not v.rear and v.score+weight>high then
+            carry,high=v,v.score+weight
+        end
+        table.insert(candidates,v)
+    end
+    if not carry or #candidates<cap then return end
+    carry.finisher=true
+    for _,v in ipairs(candidates) do
+        if v~=carry then
+            if v.survives or v.name=="Nameless Monster" then v.score+=48 end
+            if v.badLead then v.score-=28 end
+        end
+    end
+    table.sort(candidates,function(a,b)
+        if a.finisher~=b.finisher then return a.finisher==true end
+        return sortScore(a,b)
+    end)
+    local p=planFor(candidates,supports,cap,mod,{name="Last Stand",omit="HP_DODGE"},0)
+    if p.attack[cap]~=carry.id or p.targets[1]~=carry.id or #p.support~=cap then return end
+    p.relic="relic_gluttony"
+    p.comparison="Carry in slot "..cap.." • Relic binding unverified"
+    return p
+end
+
+function P.select(s,defs,base,axis,history,match,skipGluttony)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
@@ -301,6 +344,11 @@ function P.select(s,defs,base,axis,history,match)
     local last=history[#history]
     local single=last and last.finish==s.floor and last.enemies==1
     local loss=setbacks(s,history)
+    if not skipGluttony and not s.deckLocked and s.loadoutEnabled and last and last.gain==0
+        and history[#history-1] and history[#history-1].gain==0 then
+        local trial=lastStand(cards,supports,cap,mod,loss,match)
+        if trial then return trial end
+    end
     local opp=match and match.names or {}
     for i,build in ipairs(builds) do
         if i>5 and loss.count==0 then continue end

@@ -81,7 +81,10 @@ local tried={}
 local vampire=0
 for i=1,10 do
     local p=P.select(highFloor,defs,base,axis,tried,late)
-    assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding")
+    assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding" or p.relic=="relic_gluttony")
+    if p.relic=="relic_gluttony" then
+        assert(i==3 and p.targets[1]==p.attack[5] and p.support[5]==101)
+    end
     assert(not late.monsters[p.attack[1]])
     if i==1 then assert(table.find(p.attack,2) or table.find(p.attack,5)) end
     if table.find(p.attack,2) then vampire+=1 end
@@ -99,16 +102,29 @@ for i=1,3 do
         -- Guard's extra mitigation weight can justify a second attempt.
         assert(chosen.name=="Guard" and chosen.relic=="relic_unyielding")
     else
-        assert(chosen.relic=="relic_evolution")
+        assert(chosen.relic=="relic_gluttony" and chosen.name=="Last Stand")
+        assert(chosen.targets[1]==chosen.attack[5] and chosen.support[5]==101)
+        assert(not table.find(chosen.attack,1))
+        local normal=P.select(retry,defs,base,axis,loss,matchup,true)
+        assert(normal.relic=="relic_evolution")
         local changed=0
-        for _,id in ipairs(chosen.attack)do
+        for _,id in ipairs(normal.attack)do
             if not table.find(loss[2].ids,id) then changed+=1 end
         end
         assert(changed>=2)
     end
-    table.insert(loss,{attack=table.concat(chosen.attack,","),ids=chosen.attack,finish=237,gain=0,
+    table.insert(loss,{attack=table.concat(chosen.attack,","),ids=chosen.attack,start=237,finish=237,gain=0,
         relic=chosen.relic,name=chosen.name,key=chosen.key})
 end
+assert(P.select(retry,defs,base,axis,loss,matchup).relic~="relic_gluttony")
+local reduced=state()
+reduced.floor=237
+reduced.attackerCap=4
+local stalled={loss[1],loss[2]}
+local four=P.select(reduced,defs,base,axis,stalled,matchup)
+assert(four.relic=="relic_gluttony" and four.attack[4]==four.targets[1] and four.support[4]==101)
+reduced.supports={101,102,103}
+assert(P.select(reduced,defs,base,axis,stalled,matchup).relic~="relic_gluttony")
 local advanced=table.clone(loss[1])
 advanced.gain=1
 local nextPlan=P.select(retry,defs,base,axis,{advanced},matchup)
@@ -213,7 +229,14 @@ local function fixture(start,saved)
         f.s.loadout.const[a.key]=a.level
         f.s.loadout.constUsed+=a.level
     end)
-    packet("RelicEquip",function(id) assert(not f.s.deckLocked); f.s.loadout.relic=id end)
+    packet("RelicEquip",function(id)
+        assert(not f.s.deckLocked and type(id)=="string")
+        if id=="relic_gluttony" and f.rejectTrial then
+            f.trialRequests=(f.trialRequests or 0)+1
+            return {ok=false,reason="Not available"}
+        end
+        f.s.loadout.relic=id
+    end)
     packet("EnterRun",function(a)
         if f.s.deckLocked then
             assert(f.mode=="free" and table.concat(a.attack,",")==table.concat(f.s.deck.attack,","))
@@ -248,6 +271,21 @@ local function fixture(start,saved)
     end
     return f
 end
+local function trialFixture()
+    local st=state()
+    st.floor=237
+    return fixture(st,{week=23,bracket=2,recent=table.clone(stalled)})
+end
+local trial=trialFixture()
+trial.toggle:SetValue(true)
+trial:step(10)
+assert(trial.entries==1 and trial.s.loadout.relic=="relic_gluttony")
+assert(trial.s.deck.attack[5]==trial.saved.active.targets[1] and trial.s.deck.support[5]==101)
+local refused=trialFixture()
+refused.rejectTrial=true
+refused.toggle:SetValue(true)
+refused:step(22)
+assert(refused.entries==1 and refused.trialRequests==1 and refused.s.loadout.relic~="relic_gluttony")
 local f=fixture(state())
 f:step(3)
 assert(f.actions==0)
