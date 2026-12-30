@@ -2,7 +2,7 @@
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 4. Changes Tournament decks, stars, relic and drafts. Off stops new actions without ending a run."})
+        Description="Climb to top 4. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
@@ -12,6 +12,7 @@ return function(ctx)
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
     local drafts,rules={},nil
+    local waveFloor,match
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
@@ -39,7 +40,7 @@ return function(ctx)
         end
         local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
-            "\nMax all paths except "..omit)
+            "\nMax all paths except "..omit..(if p.comparison then "\n"..p.comparison else ""))
     end
     local function call(name,arg)
         if not live() then return end
@@ -64,6 +65,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(drafts)
+        waveFloor,match=nil,nil
         quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
@@ -78,37 +80,49 @@ return function(ctx)
             if liveOffer and liveOffer.milestone==id then liveOffer=nil end
             local state=drafts[id]
             local label=state and state.message or "Pending"
-            if row.taken then
-                drafts[id]=nil
+            if row.taken and not (state and state.replacing and state.left==row.rerollsLeft) then
                 label=tostring(row.taken)
                 for _,offer in ipairs(row.offers or {}) do
                     if offer.id==row.taken then label=offer.name or label; break end
                 end
                 label="Confirmed • "..label
             end
-            table.insert(lines,("Floor %s • %s"):format(id,label))
+            table.insert(lines,("Floor %s • %s • %s rolls left"):format(id,label,row.rerollsLeft or 0))
         end
         if liveOffer and liveOffer.week==week and liveOffer.milestone then
             table.insert(rows,liveOffer)
             table.insert(lines,"Floor "..liveOffer.milestone.." • Awaiting server update")
         end
         upgrades:SetDesc(if #lines>0 then table.concat(lines,"\n") else "First upgrade at floor 25.")
+        -- Work backwards from the newest empty milestone before risking any
+        -- equipped upgrade. Do not reorder the server's own rows.
+        table.sort(rows,function(a,b)
+            if (not a.taken)~=(not b.taken) then return not not a.taken end
+            return a.milestone<b.milestone
+        end)
         return rows
     end
     local function draft(s,p,rows)
+        local unfinished=false
         for i=#rows,1,-1 do
             local row=rows[i]
             local id=row.milestone
-            if not id or row.taken or not row.offers then continue end
+            if not id or not row.offers then continue end
+            if row.taken and (unfinished or (rank and rank<=4)) then break end
+            if not row.taken and (tonumber(row.rerollsLeft) or 0)>0 then unfinished=true end
             local state=drafts[id]
-            if not state or state.left~=row.rerollsLeft then
-                state={left=row.rerollsLeft,blocked={},nextAt=0}
+            if not state or state.left~=row.rerollsLeft or state.taken~=row.taken then
+                state={left=row.rerollsLeft,taken=row.taken,blocked={},nextAt=0}
                 drafts[id]=state
             end
+            if state.replacing then break end
             if ctx.now()<state.nextAt then continue end
             if not rules and ctx.draftRules then rules=ctx.draftRules() end
             local choice=P.draft(row,s,p,rules,state.blocked)
-            if not choice then state.message="No suitable option • review manually"; continue end
+            if not choice then
+                if not row.taken then state.message="No suitable option • review manually" end
+                continue
+            end
             local selected
             for index,offer in ipairs(row.offers) do
                 if (offer.index or index)==choice.option then selected=offer; break end
@@ -124,6 +138,7 @@ return function(ctx)
                     state.nextAt=ctx.now()+10
                 end
             elseif choice.reroll then
+                state.replacing=row.taken~=nil and row.taken~=false
                 state.message="Checking new offers"
                 -- A successful reroll consumes a weekly charge. Do not spend
                 -- another until the server reports the new reroll balance.
@@ -223,7 +238,13 @@ return function(ctx)
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
         if not defs then defs,axis=ctx.cards() end
-        local p=P.select(s,defs,ctx.base,axis,memory.recent)
+        local waveKey=tostring(s.floor).."/"..tostring(s.runs).."/"..tostring(#(s.deaths or {}))
+        for _,row in ipairs(rows) do waveKey..="/"..tostring(row.taken) end
+        if ctx.matchup and waveKey~=waveFloor then
+            local ok,info=pcall(ctx.matchup,s)
+            waveFloor,match=waveKey,if ok then info else nil
+        end
+        local p=P.select(s,defs,ctx.base,axis,memory.recent,match)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
         local delay=draft(s,p,rows)

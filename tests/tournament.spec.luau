@@ -47,6 +47,41 @@ for i=1,24 do
     assert(memory.recent[#memory.recent].gain==0)
 end
 assert(#memory.recent==20 and memory.recent[1].time==5)
+local retry=state()
+retry.floor=237
+retry.deaths={{f=238,w={42,43}}}
+local waveApi={
+    RollWave=function(_,floor)
+        assert(floor==238)
+        return {{def={id=42,name="Pantera"},damage=6500,maxHp=13000},
+            {def={id=43,name="Control Devil"},damage=6500,maxHp=13000}}
+    end,
+    FinalCardStats=function(atk,hp,id,axes,sup,stars)
+        assert(not sup and stars.HP_MAIN==5 and stars.DMG_MAIN==5)
+        return atk,hp
+    end,
+}
+local matchup=P.matchup(retry,waveApi)
+assert(matchup and matchup.total==39000 and matchup.names.Pantera)
+retry.deaths[1].w[1]=99
+assert(P.matchup(retry,waveApi)==nil)
+local loss={}
+for i=1,3 do
+    local chosen=P.select(retry,defs,base,axis,loss,matchup)
+    if i==1 then
+        assert(chosen.relic=="relic_unyielding" and chosen.comparison)
+    elseif i==2 then
+        assert(chosen.relic=="relic_conjuring")
+    else
+        local changed=0
+        for _,id in ipairs(chosen.attack)do
+            if not table.find(loss[2].ids,id) then changed+=1 end
+        end
+        assert(changed>=2)
+    end
+    table.insert(loss,{attack=table.concat(chosen.attack,","),ids=chosen.attack,finish=237,gain=0,
+        relic=chosen.relic,name=chosen.name,key=chosen.key})
+end
 s.attackerCap=4
 s.usedUp["2"]=true
 s.usedUp["101"]=true
@@ -70,14 +105,28 @@ local hundred={milestone=100,rerollsLeft=3,offers={{id="executioner",name="EXECU
 local check=state()
 check.draft.rows={{milestone=50,taken="momentum"},{milestone=75,taken="executioner"}}
 check.draft.totals={executePct=35}
-assert(P.draft(hundred,check,first,rules).option==1)
+assert(P.draft(hundred,check,first,rules).reroll)
+local lastRoll=table.clone(hundred)
+lastRoll.rerollsLeft=1
+assert(P.draft(lastRoll,check,first,rules).option==1)
+local duplicate=table.clone(hundred)
+duplicate.taken="executioner"
+assert(P.draft(duplicate,check,first,rules).reroll)
+duplicate.rerollsLeft=1
+assert(not P.draft(duplicate,check,first,rules))
+local blocked={milestone=225,rerollsLeft=3,offers={{id="relic_echo",blocked="Max"},{id="contrarian",blocked="Conflict"},{id="momentum",blocked="Max"}}}
+assert(P.draft(blocked,check,first,rules).reroll)
+local keep={milestone=25,taken="attuned",rerollsLeft=3,offers={{id="attuned"}}}
+assert(not P.draft(keep,check,first,rules))
 local coverage={milestone=25,offers={{id="attuned"},{id="executioner"}}}
 assert(P.draft(coverage,check,first,rules).option==1)
 check.deckLocked=true
 check.deck={attack=first.attack,support={101}}
 assert(P.draft(coverage,check,first,rules).option==2)
 local sustain={milestone=125,offers={{id="bloodletter"},{id="zealot"},{id="ironhide"}}}
-assert(P.draft(sustain,check,first,rules).option==1)
+local balanced=table.clone(first)
+balanced.tags=2
+assert(P.draft(sustain,check,balanced,rules).option==1)
 check.draft.totals.lifestealPct=25
 assert(P.draft(sustain,check,first,rules).option==2)
 assert(P.nextGear(first,{const={HP_DODGE=2}})=="TournamentConstRefund")
@@ -233,7 +282,7 @@ local stale=fixture(state())
 stale.toggle:SetValue(true)
 stale:step(10)
 stale.s.floor=112
-local serverRow={milestone=100,rerollsLeft=3,offers={{id="executioner",name="EXECUTIONER"},
+local serverRow={milestone=100,rerollsLeft=1,offers={{id="executioner",name="EXECUTIONER"},
     {id="momentum",blocked="You've taken this as many times as you can."},hundred.offers[3]}}
 stale.s.draft.rows={serverRow}
 stale.show({week=23,milestone=100,offers=hundred.offers})
@@ -246,7 +295,7 @@ assert(stale.picks==1 and stale["Tournament upgrades"].text:find("Confirmed • 
 local fallback=fixture(state())
 fallback.toggle:SetValue(true)
 fallback:step(10)
-fallback.s.draft.rows={hundred}
+fallback.s.draft.rows={lastRoll}
 fallback.rejectUpgrade=true
 fallback:step(1)
 assert(fallback.draft.option==2)
@@ -262,6 +311,19 @@ assert(rolls.picks==1 and rolls.draft.reroll)
 rolls.s.draft.rows={{milestone=25,rerollsLeft=2,offers={{id="momentum"}}}}
 rolls:step(1)
 assert(rolls.picks==2 and rolls.draft.option==1)
+local revisit=fixture(state())
+revisit.toggle:SetValue(true)
+revisit:step(10)
+duplicate.rerollsLeft=3
+revisit.s.draft.rows={keep,{milestone=75,taken="executioner",rerollsLeft=3,offers=hundred.offers},duplicate,blocked}
+revisit:step(8)
+assert(revisit.picks==1 and revisit.draft.milestone==225 and revisit.draft.reroll)
+revisit.s.draft.rows[4]={milestone=225,rerollsLeft=2,taken="momentum",offers={{id="momentum"}}}
+revisit:step(10)
+assert(revisit.picks==2 and revisit.draft.milestone==100 and revisit.draft.reroll)
+revisit.s.draft.rows[3]={milestone=100,rerollsLeft=2,offers={{id="bloodletter"}}}
+revisit:step(1)
+assert(revisit.picks==3 and revisit.draft.option==1 and revisit.draft.milestone==100)
 locked.toggle:SetValue(false)
 locked:step(25)
 assert(locked.resumes==2)
