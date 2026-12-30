@@ -63,6 +63,30 @@ local waveApi={
 }
 local matchup=P.matchup(retry,waveApi)
 assert(matchup and matchup.total==39000 and matchup.names.Pantera)
+local highFloor=state()
+highFloor.floor=302
+highFloor.deaths={{f=303,w={80,81,82}}}
+highFloor.draft.traits["4"]="divine_blessing"
+local lateApi=table.clone(waveApi)
+lateApi.RollWave=function()
+    return {{def={id=80,name="Goblin Slayer"},damage=3969,maxHp=7938},
+        {def={id=81,name="Blue Judas",abilityDesc="Dodge the first 2 incoming attacks."},damage=4055,maxHp=8110},
+        {def={id=82,name="Royal Knight",abilityDesc="30% chance to negate incoming damage."},damage=3921,maxHp=7842}}
+end
+local lateTags={HasTag=function(id,tag)return tag=="monster" and (id==2 or id==5 or id==10) end}
+local late=P.matchup(highFloor,lateApi,lateTags)
+assert(late.avoidance==2 and late.front=="Goblin Slayer" and late.monsters[2] and not late.monsters[4])
+assert(late.stats[4].hp>highFloor.pool[4].hp)
+local tried={}
+local vampire=0
+for i=1,10 do
+    local p=P.select(highFloor,defs,base,axis,tried,late)
+    assert(not late.monsters[p.attack[1]])
+    if i==1 then assert(table.find(p.attack,2) or table.find(p.attack,5)) end
+    if table.find(p.attack,2) then vampire+=1 end
+    table.insert(tried,{attack=table.concat(p.attack,","),finish=302,gain=0,relic=p.relic,name=p.name,key=p.key})
+end
+assert(vampire<10)
 retry.deaths[1].w[1]=99
 assert(P.matchup(retry,waveApi)==nil)
 local loss={}
@@ -142,7 +166,7 @@ assert(not P.nextGear(first,l))
 
 -- Single-worker simulation with a fake bracket, file store and server.
 local function fixture(start,saved)
-    local f={s=start,time=0,entries=0,actions=0,writes=0,saved=saved,board={ok=true,bracket=2,rows={{rank=4,floor=301,userId=99}}}}
+    local f={s=start,time=0,entries=0,actions=0,writes=0,saved=saved,board={ok=true,bracket=2,rows={{rank=2,floor=389,userId=99}}}}
     local tab={}
     function tab:AddParagraph(info)
         local o={text=info.Content}
@@ -351,4 +375,16 @@ local fresh=fixture(nextWeek,f.saved)
 fresh.toggle:SetValue(true)
 fresh:step(12)
 assert(fresh.saved.week==24 and #fresh.saved.recent==0)
-print("PASS Tournament: team selection, locked decks, stars, relic, drafts, learning, reload, top 4, rejection and lag")
+local climb=fixture(state())
+climb.s.floor=302
+climb.board.rows[2]={rank=4,floor=302,userId=7}
+climb.toggle:SetValue(true)
+climb:step(10)
+assert(climb.entries==1 and climb["Bracket standings"].text:find("Target floor 390 • 88 more"))
+local tied=fixture(state())
+tied.s.floor=389
+tied.board.rows[2]={rank=3,floor=389,userId=7}
+tied.toggle:SetValue(true)
+tied:step(10)
+assert(tied.entries==1)
+print("PASS Tournament: team selection, locked decks, stars, relic, drafts, learning, reload, top 2, rejection and lag")

@@ -2,7 +2,7 @@
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 4. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
+        Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
@@ -108,7 +108,7 @@ return function(ctx)
             local row=rows[i]
             local id=row.milestone
             if not id or not row.offers then continue end
-            if row.taken and (unfinished or (rank and rank<=4)) then break end
+            if row.taken and (unfinished or (rank and rank<=P.targetRank)) then break end
             if not row.taken and (tonumber(row.rerollsLeft) or 0)>0 then unfinished=true end
             local state=drafts[id]
             if not state or state.left~=row.rerollsLeft or state.taken~=row.taken then
@@ -161,9 +161,13 @@ return function(ctx)
             rank,cut=P.ranking(b,ctx.userId)
             boardTime,rankChecked=ctx.now(),true
         end
-        progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n4th place: %s • Attempts: %d")
+        local goal=""
+        if cut and (not rank or rank>P.targetRank) then
+            goal=("\nTarget floor %d • %d more to clear"):format(cut+1,math.max(0,cut+1-(s.floor or 0)))
+        end
+        progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n2nd place: %s • Attempts: %d")
             :format(s.week,s.bracketLabel or s.bracket,(s.modifier or {}).name or "Classic",s.floor or 0,s.bestFloor or 0,
-            if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
+            if rank then "#"..rank else "—",cut or "—",s.attempts or 0)..goal)
         return true
     end
     local function continueRun(s,rows)
@@ -186,11 +190,11 @@ return function(ctx)
         if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
         lastFloor=s.floor
         if mode=="running" then
-            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            note(if rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
             return 3
         end
         if mode=="full" then note("Waiting for a free battle slot"); return 3 end
-        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
         -- Allow transitions, a delayed first wave and server-side draft settlement.
         -- When the renderer cannot identify a fight, require a longer stall.
@@ -234,7 +238,7 @@ return function(ctx)
         if s.deckLocked then return continueRun(s,rows) end
         quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
-        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
         if not defs then defs,axis=ctx.cards() end

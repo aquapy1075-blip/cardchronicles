@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.42"
+local SCRIPT_VERSION = "1.43"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4012,6 +4012,7 @@ end
 -- BEGIN TOURNAMENT POLICY
 -- Tournament decisions only. Uses the weekly pool, not the account inventory.
 local P = {}
+P.targetRank=2
 local rating = {
     ["Hamon Practitioners"]=325, ["The Last Vampire"]=348, ["Grim Reaper"]=315,
     ["The Miracle"]=275, ["Star Of Ruin"]=327, ["Star Swordsmasters"]=279,
@@ -4031,6 +4032,7 @@ local builds = {
     {name="Pressure", omit="HP_DODGE", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
     {name="Control", omit="DMG_LIFESTEAL", boost={["Nameless Monster"]=88,["The Balance"]=98,["Mother Shadow"]=81,["Restructurer"]=73}},
     {name="Counter", omit="DMG_LIFESTEAL", boost={["White Tiger"]=90,["Restructurer"]=80,["Grim Reaper"]=56,["Hunter Chairman"]=85}},
+    {name="Disrupt", omit="DMG_LIFESTEAL", boost={["Six Path"]=104,["Kazutrash"]=87,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
 }
 local branches = {"DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT","HP_DODGE"}
 function P.nextGear(plan,loadout)
@@ -4050,17 +4052,26 @@ local function sortScore(a,b)
 end
 -- Use the same stats as the tournament history panel for the last defeat.
 -- Only compare a wave if it is still the next fight and its IDs match.
-function P.matchup(s,api)
+function P.matchup(s,api,tags)
     local deaths=s.deaths or {}
     local last=deaths[#deaths]
     if not last or last.f~=s.floor+1 or not last.w then return end
     local wave=api.RollWave(s.week,last.f,s.modifier)
     if not wave or #wave==0 or #wave~=#last.w then return end
-    local info={total=0,opening=wave[1].damage,names={},stats={}}
+    local info={total=0,opening=wave[1].damage,names={},stats={},monsters={},front=wave[1].def and wave[1].def.name}
     for i,v in ipairs(wave) do
         if not v.def or tonumber(v.def.id)~=tonumber(last.w[i]) then return end
         info.total+=v.damage+v.maxHp
         info.names[v.def.name]=true
+        local text=string.lower(v.def.abilityDesc or "")
+        if text:find("dodge",1,true) or text:find("negate incoming",1,true) then
+            info.avoidance=(info.avoidance or 0)+1
+        end
+        if text:find("stun",1,true) or text:find("freeze",1,true) then info.control=true end
+        if text:find("overkill",1,true) then info.overkill=true end
+        if text:find("every time this card is hit",1,true) or text:find("whenever this card is hit",1,true) then
+            info.punishHits=true
+        end
     end
     local totals=(s.draft or {}).totals or {}
     local axes={}
@@ -4070,7 +4081,11 @@ function P.matchup(s,api)
         table.insert(axes,{axis=a.axis,mult=mult})
     end
     for _,card in ipairs(s.pool) do
+        if tags and tags.HasTag(card.id,"monster") then info.monsters[card.id]=true end
         local dmg,hp=api.FinalCardStats(card.atk,card.hp,card.id,axes,false,{DMG_MAIN=5,HP_MAIN=5})
+        local trait=((s.draft or {}).traits or {})[tostring(card.id)]
+        if trait=="divine_blessing" then dmg*=1.1; hp*=1.1 end
+        if trait=="solid_frame_2" then hp*=1.03 end
         local power=dmg*(1+((totals.dmgPct or 0)+(totals.momentumPct or 0))/100)+hp*(1+(totals.hpPct or 0)/100)
         info.stats[card.id]={power=power,hp=hp*(1+(totals.hpPct or 0)/100)}
     end
@@ -4110,7 +4125,8 @@ local function pool(s,defs,base,axis)
         elseif mod=="frozen_tundra" or mod=="raging_inferno" then
             if text:find("immune to status",1,true) then bonus+=40 end
         end
-        if ((s.draft or {}).traits or {})[tostring(id)] then bonus+=22 end
+        local trait=((s.draft or {}).traits or {})[tostring(id)]
+        if trait then bonus+=if trait=="divine_blessing" then 50 elseif trait=="solid_frame_2" then 8 else 22 end
         table.insert(attacks,{id=id,name=name,score=score+bonus+(power-750)*0.22,
             rear=rear,first=first,mult=mult})
     end
@@ -4124,7 +4140,8 @@ local function planFor(attacks,available,cap,mod,build,variant)
     local chosen,back={},0
     for i,v in ipairs(attacks) do
         if #chosen==cap then break end
-        if variant>0 and i==math.max(1,cap+1-variant) and #attacks>cap then continue end
+        if variant>0 and variant<=cap and i==cap+1-variant and #attacks>cap then continue end
+        if variant>cap and (i==cap or i==variant-cap) then continue end
         if v.rear and back>=math.floor(cap/2) then continue end
         if v.rear then back+=1 end
         table.insert(chosen,table.clone(v))
@@ -4139,7 +4156,7 @@ local function planFor(attacks,available,cap,mod,build,variant)
     -- and the off-field helpers keep their bonuses while the carry attacks.
     local targets=table.clone(chosen)
     local function target(v)
-        return v.score - (if v.rear then 230 elseif v.first then 100 else 0)
+        return v.score - (if v.rear then 230 elseif v.first then 100 elseif v.badLead then 85 else 0)
     end
     table.sort(targets,function(a,b)
         if target(a)==target(b) then return a.id<b.id end
@@ -4154,12 +4171,19 @@ local function planFor(attacks,available,cap,mod,build,variant)
             if sup.name=="Calligraphy Brush" and (v.first or v.name=="Restructurer" or v.name=="The Last Vampire") then score-=100 end
             if sup.name=="Cavalry Captain" and (build.name=="Burst" or build.name=="Counter") and not v.rear then score+=45 end
             if sup.name=="Turbo Granny" and mod=="boss_rush" then score-=80 end
+            if v.outmatched then
+                if sup.name=="Scales of Balance" then score-=160 end
+                if sup.name=="Cavalry Captain" and v.burst then score+=65 end
+                if sup.name=="Calligraphy Brush" and not v.survives then score+=38 end
+                if sup.name=="Turbo Granny" and v.survives then score+=30 end
+            end
             if score>bestScore then best,bestScore=j,score end
         end
         if best then v.support=table.remove(supports,best) end
     end
     local function order(v)
         if not v.support then return 5 end -- same packing as the in-game picker
+        if v.badLead then return if v.fast and v.needHits and v.name~="Majin Warrior" then 2.5 else 3.5 end
         if v.first then return 1 end
         if v.rear then return 4 end
         return if v==carry then 2 else 3
@@ -4170,39 +4194,84 @@ local function planFor(attacks,available,cap,mod,build,variant)
     end)
     local plan={attack={},support={},targets={},lines={},name=build.name,omit=build.omit,
         quality=0,tags=0,carry=carry.name}
+    local fast,guards=0,0
     for _,v in ipairs(targets) do table.insert(plan.targets,v.id) end
     for i,v in ipairs(chosen) do
         table.insert(plan.attack,v.id)
         if v.support then table.insert(plan.support,v.support.id) end
         table.insert(plan.lines,("%d. %s  +  %s"):format(i,v.name,if v.support then v.support.name else "No support"))
         plan.quality+=v.score/cap
+        if v.fast then fast+=1 end
+        if v.survives then guards+=1 end
         plan.tags+=math.sign(v.mult-1)
+    end
+    if chosen[1].badLead then plan.quality-=160 end
+    if chosen[1].outmatched then
+        if guards==0 then plan.quality-=55 end
+        if guards>=2 then plan.quality+=15 end
+        if chosen[1].survives or chosen[1].burst then plan.quality+=12 end
+    end
+    if chosen[1].needHits then
+        plan.quality+=if fast==0 then -100 elseif fast==1 then 24 else 36
     end
     plan.key=plan.name.."/"..table.concat(plan.attack,",").."/"..table.concat(plan.support,",")
     return plan
 end
 
 local function setbacks(s,history)
-    local stats={count=0,cards={},openers={},teams={},relics={},last={}}
+    local stats={count=0,cards={},openers={},teams={},relics={},last={},clears={},streak={}}
+    for i,h in ipairs(history) do
+        if h.gain>0 then
+            local credit=math.min(3,h.gain)*0.85^(#history-i)
+            for id in h.attack:gmatch("%d+") do
+                local n=tonumber(id)
+                stats.clears[n]=math.min(3,(stats.clears[n] or 0)+credit)
+            end
+        end
+    end
     for i=#history,1,-1 do
         local h=history[i]
-        if h.finish~=s.floor or stats.count>=6 then break end
+        if h.finish~=s.floor or stats.count>=20 then break end
         local weight=0.78^stats.count
         local ids=string.split(h.attack,",")
         table.sort(ids)
         local key=table.concat(ids,",")
-        stats.teams[key]=(stats.teams[key] or 0)+weight
+        stats.teams[key]=(stats.teams[key] or 0)+math.max(0.55,weight)
         local first=tonumber(h.attack:match("^%d+"))
         if first then stats.openers[first]=(stats.openers[first] or 0)+weight end
         for _,str in ipairs(ids) do
             local id=tonumber(str)
             stats.cards[id]=(stats.cards[id] or 0)+weight
+            if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
             if stats.count==0 then stats.last[id]=true end
         end
         if h.relic then stats.relics[h.relic]=(stats.relics[h.relic] or 0)+weight end
         stats.count+=1
     end
     return stats
+end
+
+-- Score role coverage against the wave that ended the last attempt.
+-- A hit counter favors one big attack, while avoidance favors several hits.
+local function counterScore(v,match)
+    if not match then return end
+    local name=v.name
+    local stat=match.stats[v.id]
+    v.outmatched=stat and match.opening>=stat.hp*match.support*0.8
+    v.fast=name=="The Last Vampire" or name=="Majin Warrior" or name=="Human Typhoon" or name=="Star Swordsmasters"
+    v.survives=v.first or name=="Restructurer" or name=="White Tiger" or name=="The Last Vampire"
+    v.burst=name=="Hunter Chairman" or name=="Grim Reaper" or name=="Aeon Robot"
+    v.needHits=(match.avoidance or 0)>0 and not match.punishHits
+    if v.needHits and v.fast then v.score+=math.min(42,21*match.avoidance) end
+    if match.punishHits and v.fast then v.score-=48 end
+    if match.punishHits and v.burst then v.score+=35 end
+    if match.control and name=="Aeon Robot" then v.score+=80 end
+    if match.overkill and (name=="White Tiger" or name=="Mother Shadow" or name=="Restructurer") then v.score+=42 end
+    if v.outmatched and (v.survives or name=="Nameless Monster") then v.score+=30 end
+    if match.front=="Goblin Slayer" and (match.monsters or {})[v.id] then
+        v.badLead=true
+        v.score-=18
+    end
 end
 local function relicFor(p,match,loss)
     local power,frontHP=0,0
@@ -4243,15 +4312,18 @@ function P.select(s,defs,base,axis,history,match)
     local opp=match and match.names or {}
     for i,build in ipairs(builds) do
         if i>5 and loss.count==0 then continue end
+        if build.name=="Disrupt" and loss.count<3 then continue end
         local attacks={}
         for _,card in ipairs(cards) do
             local v=table.clone(card)
-            v.score+=build.boost[v.name] or 0
+            counterScore(v,match)
+            v.score+=(build.boost[v.name] or 0)+math.min(35,16*(loss.clears[v.id] or 0))
             -- Repeated one-shot losses favor control, hit negation and fatal-hit
             -- survival. Rotate the actual core, not only the order or build name.
             if loss.count>=2 then
                 v.score-=math.min(90,22*(loss.cards[v.id] or 0))
                 if v.first then v.score-=18*(loss.openers[v.id] or 0) end
+                if #cards>=cap+2 and (loss.streak[v.id] or 0)>=4 then v.score-=145 end
             end
             if opp.Pantera and (v.name=="Nameless Monster" or v.name=="The Balance" or v.name=="Restructurer") then v.score+=55 end
             if opp["Control Devil"] and (v.name=="Hunter Chairman" or v.name=="Grim Reaper") then v.score+=28 end
@@ -4263,9 +4335,10 @@ function P.select(s,defs,base,axis,history,match)
             table.insert(attacks,v)
         end
         table.sort(attacks,sortScore)
-        for variant=0,if loss.count>0 then cap else 2 do
+        local variants=if loss.count>=3 and #attacks>=cap+2 then cap*2-1 elseif loss.count>0 then cap else 2
+        for variant=0,variants do
             local p=planFor(attacks,supports,cap,if single then "boss_rush" else mod,build,variant)
-            local score=p.quality*0.23-(i-1)*(if loss.count>=2 then 0.8 else 3)-variant*2
+            local score=p.quality*0.23-(i-1)*(if loss.count>=2 then 0.8 else 3)-math.min(variant,cap)*2
             local ids=table.clone(p.attack)
             table.sort(ids)
             local overlap=0
@@ -4385,7 +4458,7 @@ function P.ranking(board,userId)
     for i,row in ipairs(board.rows or {}) do
         local r=tonumber(row.rank) or i
         if tonumber(row.userId)==userId then rank=r end
-        if r==4 then cut=tonumber(row.floor) end
+        if r==P.targetRank then cut=tonumber(row.floor) end
     end
     return rank,cut
 end
@@ -4488,7 +4561,7 @@ return P
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 4. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
+        Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
@@ -4594,7 +4667,7 @@ return function(ctx)
             local row=rows[i]
             local id=row.milestone
             if not id or not row.offers then continue end
-            if row.taken and (unfinished or (rank and rank<=4)) then break end
+            if row.taken and (unfinished or (rank and rank<=P.targetRank)) then break end
             if not row.taken and (tonumber(row.rerollsLeft) or 0)>0 then unfinished=true end
             local state=drafts[id]
             if not state or state.left~=row.rerollsLeft or state.taken~=row.taken then
@@ -4647,9 +4720,13 @@ return function(ctx)
             rank,cut=P.ranking(b,ctx.userId)
             boardTime,rankChecked=ctx.now(),true
         end
-        progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n4th place: %s • Attempts: %d")
+        local goal=""
+        if cut and (not rank or rank>P.targetRank) then
+            goal=("\nTarget floor %d • %d more to clear"):format(cut+1,math.max(0,cut+1-(s.floor or 0)))
+        end
+        progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n2nd place: %s • Attempts: %d")
             :format(s.week,s.bracketLabel or s.bracket,(s.modifier or {}).name or "Classic",s.floor or 0,s.bestFloor or 0,
-            if rank then "#"..rank else "—",cut or "—",s.attempts or 0))
+            if rank then "#"..rank else "—",cut or "—",s.attempts or 0)..goal)
         return true
     end
     local function continueRun(s,rows)
@@ -4672,11 +4749,11 @@ return function(ctx)
         if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
         lastFloor=s.floor
         if mode=="running" then
-            note(if rank and rank<=4 then "Top 4 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            note(if rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
             return 3
         end
         if mode=="full" then note("Waiting for a free battle slot"); return 3 end
-        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
         -- Allow transitions, a delayed first wave and server-side draft settlement.
         -- When the renderer cannot identify a fight, require a longer stall.
@@ -4720,7 +4797,7 @@ return function(ctx)
         if s.deckLocked then return continueRun(s,rows) end
         quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
-        if rank and rank<=4 then note("Top 4 reached • watching standings"); return 12 end
+        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
         if not defs then defs,axis=ctx.cards() end
@@ -4801,7 +4878,9 @@ end
     tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,
         battle=function() return tourPolicy.battle(fightRenderer,getupvalues) end,
         draftRules=function() return importModule(RS.Shared.TournamentDraftConfig) end,
-        matchup=function(state) return tourPolicy.matchup(state,importModule(RS.Shared.TournamentPool)) end,
+        matchup=function(state)
+            return tourPolicy.matchup(state,importModule(RS.Shared.TournamentPool),importModule(RS.Shared.CardTags))
+        end,
         cleanup=cleanupTasks, alive=function() return alive and not Kamio.Unloaded end,
         now=os.clock, wait=task.wait, spawn=task.spawn,
         cards=function()

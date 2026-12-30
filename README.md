@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.42** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.43** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -14,9 +14,9 @@ Turn on **Tournament → Auto Tournament** after loading. It starts off each ses
 
 **Tournament upgrades** shows confirmed picks and rerolls remaining. Empty milestones come first. The planner rerolls fully blocked offers and sets a higher bar when more rolls remain. It considers support coverage, build, modifier, current bonuses and stat caps. With at least two rerolls left it can also replace weak picks, including extra Executioner stacks. **Rerolling a selected upgrade removes its current effect immediately.** A stronger replacement is not guaranteed.
 
-The planner compares seven builds, rotates openers and penalizes repeated lineups at a stalled floor. When the last defeat matches the next fight, it uses the history panel's wave stats to estimate the gap before combat effects. It weighs Evolution, Unyielding and Conjuring separately using that estimate, opening damage and recent losses. The last 20 results and current automated attempt are stored in `CardChronicles/MultiBoss/<userId>/tournament.json` when file access is available. Learning resets for a new week or bracket.
+The planner compares eight builds. It rewards cards that helped clear recent floors and rotates repeated picks after four losses at the same floor. When the last defeat matches the next fight, it considers enemy dodges, crowd control, overkill, hit reactions and the opening matchup. It weighs Evolution, Unyielding and Conjuring separately using estimated stats, opening damage and recent losses. The last 20 results and current automated attempt are stored in `CardChronicles/MultiBoss/<userId>/tournament.json` when file access is available. Learning resets for a new week or bracket.
 
-The tab shows the bracket rank and fourth-place floor. Once ranked in the top four, it lets the current attempt finish and watches the leaderboard. It resumes if displaced while enabled. Placement depends on the weekly pool, opponents and combat results.
+The tab shows the bracket rank, second-place floor and remaining clears to pass second place. It keeps climbing at rank 3 or 4, even on a tied floor. Once ranked first or second, it lets the current attempt finish and watches the leaderboard. It resumes if displaced while enabled. Placement depends on the weekly pool, opponents and combat results.
 
 ### Config transfer
 
