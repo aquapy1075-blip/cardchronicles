@@ -233,7 +233,12 @@ local function setbacks(s,history)
             if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
             if stats.count==0 then stats.last[id]=true end
         end
-        if h.relic then stats.relics[h.relic]=(stats.relics[h.relic] or 0)+weight end
+        -- Reaching a new floor is weaker evidence against the equipped relic
+        -- than an entire attempt with no progress.
+        if h.relic then
+            local penalty=if h.gain>0 then weight*0.25 else weight
+            stats.relics[h.relic]=(stats.relics[h.relic] or 0)+penalty
+        end
         stats.count+=1
     end
     return stats
@@ -278,7 +283,6 @@ local function relicFor(p,match,loss)
     local scores={
         {"relic_evolution",if behind then 11 else 22},
         {"relic_unyielding",(if risk then 26 elseif behind then 19 else 12)+(if p.name=="Guard" then 4 else 0)},
-        {"relic_conjuring",(if behind then 18 else 10)+(if #p.attack==5 then 2 else 0)+(if p.name=="Attrition" then 5 else 0)},
     }
     local best=-math.huge
     for _,pair in ipairs(scores) do

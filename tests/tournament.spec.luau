@@ -81,6 +81,7 @@ local tried={}
 local vampire=0
 for i=1,10 do
     local p=P.select(highFloor,defs,base,axis,tried,late)
+    assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding")
     assert(not late.monsters[p.attack[1]])
     if i==1 then assert(table.find(p.attack,2) or table.find(p.attack,5)) end
     if table.find(p.attack,2) then vampire+=1 end
@@ -95,8 +96,10 @@ for i=1,3 do
     if i==1 then
         assert(chosen.relic=="relic_unyielding" and chosen.comparison)
     elseif i==2 then
-        assert(chosen.relic=="relic_conjuring")
+        -- Guard's extra mitigation weight can justify a second attempt.
+        assert(chosen.name=="Guard" and chosen.relic=="relic_unyielding")
     else
+        assert(chosen.relic=="relic_evolution")
         local changed=0
         for _,id in ipairs(chosen.attack)do
             if not table.find(loss[2].ids,id) then changed+=1 end
@@ -106,6 +109,16 @@ for i=1,3 do
     table.insert(loss,{attack=table.concat(chosen.attack,","),ids=chosen.attack,finish=237,gain=0,
         relic=chosen.relic,name=chosen.name,key=chosen.key})
 end
+local advanced=table.clone(loss[1])
+advanced.gain=1
+local nextPlan=P.select(retry,defs,base,axis,{advanced},matchup)
+assert(nextPlan.relic=="relic_unyielding")
+local oldGear={const={},relic="relic_conjuring"}
+for _,key in ipairs({"HP_MAIN","DMG_MAIN","DMG_LIFESTEAL","DMG_CRIT","HP_REDUC","HP_DODGE"}) do
+    if key~=nextPlan.omit then oldGear.const[key]=5 end
+end
+local action,relic=P.nextGear(nextPlan,oldGear)
+assert(action=="TournamentRelicEquip" and relic=="relic_unyielding")
 s.attackerCap=4
 s.usedUp["2"]=true
 s.usedUp["101"]=true
