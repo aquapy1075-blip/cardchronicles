@@ -115,7 +115,8 @@ local function pool(s,defs,base,axis)
         end
         local trait=((s.draft or {}).traits or {})[tostring(id)]
         if trait then bonus+=if trait=="divine_blessing" then 50 elseif trait=="solid_frame_2" then 8 else 22 end
-        table.insert(attacks,{id=id,name=name,score=score+bonus+(power-750)*0.22,
+        local donorPower=power*(if trait=="divine_blessing" then 1.1 elseif trait=="solid_frame_2" then 1.02 else 1)
+        table.insert(attacks,{id=id,name=name,donorPower=donorPower,score=score+bonus+(power-750)*0.22,
             rear=rear,first=first,mult=mult})
     end
     for _,v in ipairs(s.pool or {}) do add(v,false) end
@@ -335,15 +336,80 @@ local function lastStand(cards,supports,cap,mod,loss,match)
     return p
 end
 
-function P.select(s,defs,base,axis,history,match,skipGluttony)
+-- Keep the inheritance chain intact. Circle and Pitou are only eligible
+-- in the opening pair of this formation, never in the general scorer.
+local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
+    if cap<4 then return end
+    local attack,support={},{}
+    local function eligible(id)
+        local used=s.usedUp or {}
+        return defs[id] and not used[id] and not used[tostring(id)]
+    end
+    for _,v in ipairs(s.pool or {}) do
+        if eligible(v.id) then attack[defs[v.id].name]=v.id end
+    end
+    for _,id in ipairs(s.supports or {}) do
+        if eligible(id) then support[defs[id].name]=id end
+    end
+    local miracle,monster,dio=attack["The Miracle"],attack["Nameless Monster"],attack["The Last Vampire"]
+    local circle,sword,witch,brush,captain=support["Alchemy Circle"],support["Holy Sword"],
+        support["Witch of Envy"],support["Calligraphy Brush"],support["Cavalry Captain"]
+    if not (miracle and monster and circle and sword and witch and brush) then return end
+    local openers={"Mother Shadow","Restructurer","Six Path","Chimera Puppeteer","Majin Warrior","Smoke Admiral"}
+    local tried={}
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor or h.gain>0 then break end
+        if h.name=="Miracle" then tried[h.attack]=true end
+    end
+    local function formation(lead,useDio)
+        local donor,high=nil,-math.huge
+        for _,v in ipairs(cards) do
+            if v.id==lead or v.id==miracle or v.id==monster or (useDio and v.id==dio) or v.first then continue end
+            local power=v.donorPower
+            if power>high or (power==high and v.id<donor) then donor,high=v.id,power end
+        end
+        if not donor then return end
+        local ids={lead,donor,miracle,monster}
+        local gear={circle,sword,witch,brush}
+        if useDio then table.insert(ids,dio); table.insert(gear,captain) end
+        local sequence=table.concat(ids,",")
+        if tried[sequence] then return end
+        local p={name="Miracle",carry="The Miracle",attack=ids,support=gear,targets={miracle,monster,donor,lead},
+            omit="HP_DODGE",tags=0,lines={},key="Miracle/"..sequence.."/"..table.concat(gear,",")}
+        if useDio then table.insert(p.targets,dio) end
+        for i,id in ipairs(ids) do
+            p.tags+=math.sign((axis(id,s.axes or {}) or 1)-1)
+            table.insert(p.lines,("%d. %s  +  %s"):format(i,defs[id].name,defs[gear[i]].name))
+        end
+        relicFor(p,match,loss)
+        return p
+    end
+    local full=cap>=5 and dio~=nil and captain~=nil
+    if cap>=5 and not full and skipShort then return end
+    for _,name in ipairs(openers) do
+        local lead=attack[name]
+        if lead then
+            local p=formation(lead,full)
+            if p then return p end
+        end
+    end
+    if full and not skipShort and attack["Mother Shadow"] then return formation(attack["Mother Shadow"],false) end
+end
+
+function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
-    if #cards<cap then return nil end
     local mod=(s.modifier or {}).id
     local last=history[#history]
     local single=last and last.finish==s.floor and last.enemies==1
     local loss=setbacks(s,history)
+    if preferMiracle then
+        local lineup=miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
+        if lineup then return lineup end
+    end
+    if #cards<cap then return nil end
     if not skipGluttony and not s.deckLocked and s.loadoutEnabled and last and last.gain==0
         and history[#history-1] and history[#history-1].gain==0 then
         local trial=lastStand(cards,supports,cap,mod,loss,match)

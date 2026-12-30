@@ -1,6 +1,8 @@
 -- One worker per script. No requests until explicitly enabled.
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
+    local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
+        Description="Keep Holy Sword before The Miracle. Rotate openers after losses, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
         Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
@@ -12,7 +14,7 @@ return function(ctx)
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
     local drafts,rules={},nil
-    local waveFloor,match,gluttonyRejected
+    local waveFloor,match,gluttonyRejected,shortRejected
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
@@ -65,7 +67,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(drafts)
-        waveFloor,match,gluttonyRejected=nil,nil,nil
+        waveFloor,match,gluttonyRejected,shortRejected=nil,nil,nil,nil
         quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
@@ -248,7 +250,8 @@ return function(ctx)
             local ok,info=pcall(ctx.matchup,s)
             waveFloor,match=waveKey,if ok then info else nil
         end
-        local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor)
+        local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor,
+            preferMiracle.Value,shortRejected==s.floor)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
         local delay=draft(s,p,rows)
@@ -278,8 +281,11 @@ return function(ctx)
         local mode=ctx.battle()
         if mode=="full" or mode=="running" then note("Waiting for a free battle slot"); return 3 end
         note("Entering • "..p.name)
-        local entry=call("TournamentEnterRun",{attack=p.attack,support=p.support})
-        if not entry then return 10 end
+        local entry,reason=call("TournamentEnterRun",{attack=p.attack,support=p.support})
+        if not entry then
+            if reason and p.name=="Miracle" and #p.attack<(s.attackerCap or 5) then shortRejected=s.floor end
+            return 10
+        end
         memory.active=P.start(p,s)
         save()
         displayResults()

@@ -2,13 +2,15 @@
 
 ## Multi Boss + Gift ESP
 
-**1.45** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.46** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
 ### Auto Tournament
+
+**Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer, Majin Warrior and Smoke Admiral in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. The exceptions for Alchemy Circle and Chimera Puppeteer apply only to this formation's first slot.
 
 Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can reset and reassign the tournament's 25 stars, equip a tournament relic, enter runs and spend available draft rerolls on weak offers. Existing draft picks are preserved. Turning it off stops further actions and leaves the current run and loadout in place.
 
