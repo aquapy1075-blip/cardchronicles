@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.58"
+local SCRIPT_VERSION = "1.59"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4861,6 +4861,22 @@ local function hasCircle(s)
     local used=s.usedUp or {}
     return table.find(s.supports or {},1000000060) and not used[1000000060] and not used["1000000060"]
 end
+local function makePairs(name,pairsList,available,gear)
+    local p={name=name,attack={},support={},lines={},tags=0}
+    for i,pair in ipairs(pairsList) do
+        local card,sup=available[pair[1]],gear[pair[2]]
+        if not card or not sup then return end
+        p.attack[i],p.support[i]=card.id,sup
+        p.tags+=math.sign(card.mult-1)
+        if pair[2]=="Witch of Envy" then p.carry=card.name end
+        p.lines[i]=("%d. %s  +  %s"):format(i,pair[1],pair[2])
+    end
+    p.targets=table.clone(p.attack)
+    local lead=table.find(p.support,gear["Witch of Envy"])
+    p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
+    p.key=name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
+    return p
+end
 local function pairedPlan(cards,supports,match,loss,trials,s)
     local reversal=trials==reversalTrials
     local relay=trials==deerTrials or trials==dodgeTrials
@@ -4872,25 +4888,13 @@ local function pairedPlan(cards,supports,match,loss,trials,s)
     for _,v in ipairs(supports) do gear[v.name]=v.id end
     -- Only this exact Mother Shadow pairing uses Circle in the rear.
     if trials==deerTrials and hasCircle(s) then gear["Alchemy Circle"]=1000000060 end
+    local name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard"
+    if monster then name=if trials==monsterCoreTrials then "Core" else "Monster" end
     for _,pairsList in ipairs(trials) do
-        local p={name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0}
-        for i,pair in ipairs(pairsList) do
-            local card,sup=available[pair[1]],gear[pair[2]]
-            if not card or not sup then break end
-            p.attack[i],p.support[i]=card.id,sup
-            p.tags+=math.sign(card.mult-1)
-            if pair[2]=="Witch of Envy" then p.carry=card.name end
-            table.insert(p.lines,("%d. %s  +  %s"):format(i,pair[1],pair[2]))
-        end
-        if #p.attack~=#pairsList then continue end
+        local p=makePairs(name,pairsList,available,gear)
+        if not p then continue end
         local order=table.concat(p.attack,",")
-        if monster then
-            p.name=if trials==monsterCoreTrials then "Core" else "Monster"
-        elseif loss.orders[order] or (not relay and loss.teams[teamKey(order)]) then continue end
-        p.targets=table.clone(p.attack)
-        local lead=table.find(p.support,gear["Witch of Envy"])
-        p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
-        p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
+        if not monster and (loss.orders[order] or (not relay and loss.teams[teamKey(order)])) then continue end
         if monster then
             if loss[p.key] then continue end
             p.comparison="Brush + Nameless Monster • Random forced attacks"
@@ -4902,6 +4906,54 @@ local function pairedPlan(cards,supports,match,loss,trials,s)
         end
         return p
     end
+end
+
+-- Grim Reaper's mark is random. Compare repeated finishes across build names
+-- instead of discarding the strongest lineup after six accumulated losses.
+local function reaperPlan(cards,supports,history,floor)
+    local available,gear,results={},{},{}
+    for _,v in ipairs(cards) do available[v.name]=v end
+    for _,v in ipairs(supports) do gear[v.name]=v.id end
+    local reports,streak=0,0
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=floor or h.gain~=0 then break end
+        if h.name=="Reaper" and streak==#history-i then streak+=1 end
+        local o=h.outcome
+        if not o or o.total~=5 or o.floor~=floor+1 or h.relic~=EVOLUTION or not h.support then continue end
+        reports+=1
+        local key=h.attack.."/"..table.concat(h.support,",")
+        local r=results[key] or {n=0,finals=0,lowest=1,total=0,consecutive=0}
+        results[key]=r
+        r.n+=1
+        if r.consecutive==#history-i then r.consecutive+=1 end
+        if o.down==4 then r.finals+=1 end
+        r.lowest=math.min(r.lowest,o.hpLeft)
+        r.total+=o.hpLeft
+    end
+    -- Leave room for the other strategies and for missing battle reports.
+    if reports<2 or streak>=9 then return end
+    local best,high=nil,-math.huge
+    for i,pair in ipairs({{"Turbo Granny","Cavalry Captain"},{"Holy Sword","Cavalry Captain"},
+        {"Turbo Granny","Magic Library"}}) do
+        local p=makePairs("Reaper",{{"Hamon Practitioners","Ninja Mice"},{"The Last Vampire","Witch of Envy"},
+            {"Restructurer",pair[1]},{"Grim Reaper","Calligraphy Brush"},{"Mother Shadow",pair[2]}},available,gear)
+        if not p then continue end
+        local r=results[table.concat(p.attack,",").."/"..table.concat(p.support,",")]
+        local score=if i==1 then 0.72 else 0.55
+        if r then
+            if r.consecutive>=4 or (r.n>=3 and r.finals==0) then continue end
+            score=0.45*(1-r.lowest)+0.3*(1-r.total/r.n)+0.25*r.finals/r.n
+            -- Give the original lineup a sample before judging one unlucky mark.
+            if i==1 and r.n<3 then score=math.max(score,0.6) end
+            p.comparison=("Reaper • 4/5 down in %d/%d • Best %.1f%% enemy HP left"):format(
+                r.finals,r.n,r.lowest*100)
+        else
+            p.comparison="Grim Reaper + Brush • "..pair[1].." / "..pair[2]
+        end
+        if score>high then best,high=p,score end
+    end
+    return best
 end
 
 -- Six Path pushes a defense-piercing opener to the back. Compare attempts
@@ -5332,7 +5384,13 @@ local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMir
             if h.name==mode and h.key then tried[h.key]=true end
         end
         local retry,close=retryBest(history,s,cards,supports,cap)
-        if retry and (not coreOnly or retry.name=="Core") and (close or retry.name==mode) then return retry end
+        if close and (not coreOnly or retry.name=="Core") then return retry end
+        if not coreOnly and match.front=="The Vandal" and match.second=="Terrible Tornado"
+            and match.third=="Primera Espada" and match.names["Psychic Girl"] then
+            local reaper=reaperPlan(cards,supports,history,s.floor)
+            if reaper then return reaper end
+        end
+        if retry and retry.name==mode then return retry end
         local p=pairedPlan(cards,supports,match,tried,if coreOnly then monsterCoreTrials else monsterTrials,s)
         if p then return p end
     end

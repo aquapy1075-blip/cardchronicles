@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.58** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.59** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -47,6 +47,8 @@ On other confirmed five-enemy rematches, Core checks enemy abilities and the fir
 The planner ranks substitutes by estimated attack and HP with weekly modifiers and traits. It considers up to four substitutes. Each must have at least 90% of the best substitute's power and at least 85% of the strongest eligible attacker's power. If the weekly pool lacks a core card, the planner fills the gap with the strongest available option. Smaller teams prioritize The Miracle with Witch of Envy and a Holy Sword donor when available.
 
 Turn **Core team** off to use the other strategies below, including **Prefer The Miracle**.
+
+**Reaper** targets the wave with The Vandal, Terrible Tornado, Primera Espada, Shining One and Psychic Girl. After two recorded losses with Evolution, it can return to Hamon Practitioners, The Last Vampire, Restructurer, Grim Reaper and Mother Shadow even after the usual retry budget expires. Grim Reaper keeps Calligraphy Brush. The planner compares the original supports against Holy Sword in slot three or Magic Library in slot five. It weighs the best and average enemy HP remaining and how often the team defeated four enemies. Close retries take priority. A missing card or repeated poor results allow other strategies to take over.
 
 **Adapt** looks for an enemy that survived at least three battles and at least 60% of the complete reports on the current five-enemy wave. After eligible retries, it ranks teams by their best and average results. It tests one change in slots 3–5, keeping the first two attackers, the carry, rear helpers, support positions, relic and stars. The loadout panel shows the survivor count and the new pick. The planner skips combinations already attempted and returns to other strategies after eight Adapt results in the recent history.
 

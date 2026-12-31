@@ -365,3 +365,44 @@ for _,core in ipairs({true,false}) do
     assert(select374().relic=="relic_evolution" and select374().key~=p.key)
 end
 print("PASS Shining One, Brush pairing, missing cards and Evolution-only retries")
+
+-- The old retry budget was exhausted despite four of six runs reaching Psychic Girl.
+local h={}
+local function rematch(core)
+    return P.select(s,defs,base,axis,h,match,false,false,false,core)
+end
+local function record(p,down,hp)
+    local m={recent=h,active=P.start(p,s)}
+    m.active.outcome={floor=374,down=down,total=5,hpLeft=hp}
+    table.insert(s.deaths,{f=374,t=130+#s.deaths,w=enemyIds})
+    assert(P.observe(m,s)=="lost")
+end
+local trial=rematch(false)
+record(trial,2,0.5)
+record(trial,2,0.45)
+local anchor=rematch(false)
+assert(anchor.name=="Reaper" and anchor.attack[4]==1000000330 and anchor.support[4]==1000000910)
+assert(anchor.support[3]==1000000021 and anchor.support[5]==1000000062)
+anchor.name="Adapt"
+for i,hp in ipairs({0.025,0.17,0.18,0.19,0.23,0.17}) do record(anchor,if i<=4 then 4 else 3,hp) end
+record(trial,2,0.4)
+local chosen=rematch(false)
+assert(chosen.key==anchor.key and chosen.comparison:find("4/6") and chosen.relic=="relic_evolution")
+assert(rematch(true).name=="Core")
+for _=1,4 do record(chosen,3,0.25) end
+local sword=rematch(false)
+assert(sword.name=="Reaper" and sword.support[3]==1000000032 and sword.support[4]==1000000910)
+record(sword,3,0.3)
+assert(rematch(false).key==anchor.key)
+s.usedUp["1000000330"]=true
+assert(not table.find(rematch(false).attack,1000000330))
+s.usedUp={}
+match.front="Other"
+assert(rematch(false).name~="Reaper")
+match.front="The Vandal"
+s.deckLocked=true
+assert(rematch(false).name~="Reaper")
+s.deckLocked=false
+for _=1,9 do record(chosen,2,0.6) end
+assert(rematch(false).name~="Reaper")
+print("PASS Reaper lineup, support rotation, history, availability, lock and fallback")
