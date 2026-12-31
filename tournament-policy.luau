@@ -13,35 +13,34 @@ local rating = {
     ["Cavalry Captain"]=272, ["Scales of Balance"]=239, ["Sage's inheritance"]=0,
 }
 local builds = {
-    {name="Sustain", omit="HP_REDUC", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
-    {name="Guard", omit="DMG_CRIT", boost={["Mother Shadow"]=85,["White Tiger"]=65}},
-    {name="Burst", omit="DMG_LIFESTEAL", boost={["Hunter Chairman"]=72,["Grim Reaper"]=50,["Aeon Robot"]=68}},
-    {name="Attrition", omit="DMG_CRIT", boost={["Restructurer"]=62,["The Miracle"]=76,["Nameless Monster"]=55}},
-    {name="Pressure", omit="HP_REDUC", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
-    {name="Control", omit="DMG_LIFESTEAL", boost={["Nameless Monster"]=88,["The Balance"]=98,["Mother Shadow"]=81,["Restructurer"]=73}},
-    {name="Counter", omit="DMG_LIFESTEAL", boost={["White Tiger"]=90,["Restructurer"]=80,["Grim Reaper"]=56,["Hunter Chairman"]=85}},
-    {name="Disrupt", omit="DMG_LIFESTEAL", boost={["Six Path"]=104,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
+    {name="Sustain", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
+    {name="Guard", boost={["Mother Shadow"]=85,["White Tiger"]=65}},
+    {name="Burst", boost={["Hunter Chairman"]=72,["Grim Reaper"]=50,["Aeon Robot"]=68}},
+    {name="Attrition", boost={["Restructurer"]=62,["The Miracle"]=76,["Nameless Monster"]=55}},
+    {name="Pressure", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
+    {name="Control", boost={["Nameless Monster"]=88,["The Balance"]=98,["Mother Shadow"]=81,["Restructurer"]=73}},
+    {name="Counter", boost={["White Tiger"]=90,["Restructurer"]=80,["Grim Reaper"]=56,["Hunter Chairman"]=85}},
+    {name="Disrupt", boost={["Six Path"]=104,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
 }
-local branches = {"HP_DODGE","DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT"}
-local function preferredOmit(omit)
-    -- Previous versions could save retry teams without Dodge.
-    return if omit=="HP_DODGE" or omit=="DMG_MAIN" then "HP_REDUC" else omit
+local EVOLUTION="relic_evolution"
+local branches={"DMG_MAIN","DMG_CRIT","DMG_LIFESTEAL","HP_MAIN","HP_DODGE","HP_REDUC"}
+local function remainingStars(loadout)
+    local used=0
+    for _,key in ipairs(branches) do used+=loadout.const[key] or 0 end
+    return 25-math.max(used,tonumber(loadout.constUsed) or 0)
 end
-function P.nextGear(plan,loadout,mainFirst)
-    local levels = loadout.const or {}
-    local omit=preferredOmit(plan.omit)
-    if (levels[omit] or 0)>0 then return "TournamentConstRefund" end
-    if mainFirst then
-        for _,key in ipairs({"DMG_MAIN","HP_MAIN"}) do
-            if (levels[key] or 0)<5 then return "TournamentConstPurchase",{key=key,level=5} end
+-- Keep every existing level, including paths outside the preferred build.
+function P.nextGear(_,loadout)
+    local left=remainingStars(loadout)
+    if left>0 then
+        for _,key in ipairs(branches) do
+            local current=loadout.const[key] or 0
+            if current<5 then
+                return "TournamentConstPurchase",{key=key,level=math.min(5,current+left)}
+            end
         end
     end
-    for _,key in ipairs(branches) do
-        if key~=omit and (levels[key] or 0)<5 then
-            return "TournamentConstPurchase",{key=key,level=5}
-        end
-    end
-    if loadout.relic~=plan.relic then return "TournamentRelicEquip",plan.relic end
+    if loadout.relic~=EVOLUTION then return "TournamentRelicEquip",EVOLUTION end
 end
 
 local function sortScore(a,b)
@@ -219,7 +218,7 @@ local function planFor(attacks,available,cap,mod,build,variant)
         if order(a)==order(b) then return sortScore(a,b) end
         return order(a)<order(b)
     end)
-    local plan={attack={},support={},targets={},lines={},name=build.name,omit=build.omit,
+    local plan={attack={},support={},targets={},lines={},name=build.name,
         quality=0,tags=0,carry=carry.name}
     local fast,guards=0,0
     for _,v in ipairs(targets) do table.insert(plan.targets,v.id) end
@@ -251,7 +250,7 @@ local function teamKey(sequence)
     return table.concat(ids,",")
 end
 local function setbacks(s,history)
-    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},orders={},relics={},last={},clears={},streak={},results={}}
+    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},orders={},last={},clears={},streak={},results={}}
     for i,h in ipairs(history) do
         if h.gain>0 then
             local credit=math.min(3,h.gain)*0.85^(#history-i)
@@ -284,12 +283,7 @@ local function setbacks(s,history)
             if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
             if stats.count==0 then stats.last[id]=true end
         end
-        -- Reaching a new floor is weaker evidence against the equipped relic
-        -- than an entire attempt with no progress.
-        if h.relic then
-            local penalty=if h.gain>0 then weight*0.25 else weight
-            stats.relics[h.relic]=(stats.relics[h.relic] or 0)+penalty
-        end
+        if h.name=="Last Stand" then stats.lastStand=true end
         stats.count+=1
     end
     return stats
@@ -324,41 +318,24 @@ local function counterScore(v,match)
         if name=="Hunter Chairman" or name=="Restructurer" then v.score+=45 end
     end
 end
-local function relicFor(p,match,loss)
-    local power,frontHP=0,0
-    if match then
-        for i,id in ipairs(p.attack) do
-            local stat=match.stats[id]
-            if not stat then power=0; break end
-            local boost=if p.support[i] then match.support else 1
-            power+=stat.power*boost
-            if i==1 then frontHP=stat.hp*boost end
-        end
+local function compareStats(p,match)
+    if not match or not match.stats then return end
+    local power=0
+    for i,id in ipairs(p.attack) do
+        local stat=match.stats[id]
+        if not stat then return end
+        power+=stat.power*(if p.support[i] then match.support else 1)
     end
-    local ratio=if power>0 then match.total/power else nil
-    local behind=ratio and ratio>1
-    local risk=behind and match.opening>=frontHP*0.8
-    local scores={
-        {"relic_evolution",if behind then 11 else 22},
-        {"relic_unyielding",(if risk then 26 elseif behind then 19 else 12)+(if p.name=="Guard" then 4 else 0)},
-    }
-    local best=-math.huge
-    for _,pair in ipairs(scores) do
-        local value=pair[2]-16*(loss.relics[pair[1]] or 0)
-        if value>best then p.relic,best=pair[1],value end
-    end
-    if ratio then p.comparison=("Estimated enemy / team stats: %.2fx"):format(ratio) end
+    if power>0 then p.comparison=("Estimated enemy / team stats: %.2fx"):format(match.total/power) end
 end
 
--- Try a dedicated last-slot carry after two stalled attempts. The tournament
--- picker accepts only a relic ID, so the slot here describes party order.
 local finishers={
     ["Grim Reaper"]=35, ["The Last Vampire"]=38, ["Majin Warrior"]=55,
     ["Restructurer"]=40, ["Star Of Ruin"]=30, ["The Struggler"]=25,
     ["Blood Reaper"]=30, Noir=35, ["Cosmic Entity"]=35,
 }
 local function lastStand(cards,supports,cap,mod,loss,match)
-    if cap<4 or #supports<cap or loss.count<2 or loss.relics.relic_gluttony then return end
+    if cap<4 or #supports<cap or loss.count<2 or loss.lastStand then return end
     local candidates,carry,high={},nil,-math.huge
     for _,card in ipairs(cards) do
         -- Retreating openers can move behind the intended finisher.
@@ -384,10 +361,9 @@ local function lastStand(cards,supports,cap,mod,loss,match)
         if a.finisher~=b.finisher then return a.finisher==true end
         return sortScore(a,b)
     end)
-    local p=planFor(candidates,supports,cap,mod,{name="Last Stand",omit="HP_REDUC"},0)
+    local p=planFor(candidates,supports,cap,mod,{name="Last Stand"},0)
     if p.attack[cap]~=carry.id or p.targets[1]~=carry.id or #p.support~=cap then return end
-    p.relic="relic_gluttony"
-    p.comparison="Carry in slot "..cap.." • Relic binding unverified"
+    p.comparison="Carry in slot "..cap
     return p
 end
 
@@ -431,13 +407,13 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
         local sequence=table.concat(ids,",")
         if tried[sequence] then return end
         local p={name="Miracle",carry="The Miracle",attack=ids,support=gear,targets={miracle,monster,donor,lead},
-            omit="HP_REDUC",tags=0,lines={},key="Miracle/"..sequence.."/"..table.concat(gear,",")}
+            tags=0,lines={},key="Miracle/"..sequence.."/"..table.concat(gear,",")}
         if useDio then table.insert(p.targets,dio) end
         for i,id in ipairs(ids) do
             p.tags+=math.sign((axis(id,s.axes or {}) or 1)-1)
             table.insert(p.lines,("%d. %s  +  %s"):format(i,defs[id].name,defs[gear[i]].name))
         end
-        relicFor(p,match,loss)
+        compareStats(p,match)
         return p
     end
     local full=cap>=5 and dio~=nil and captain~=nil
@@ -500,6 +476,20 @@ local dodgeTrials={
     {{"Grim Reaper","Holy Sword"},{"The Miracle","Witch of Envy"},{"The Last Vampire","Cavalry Captain"},
         {"Restructurer","Ninja Mice"},{"Mother Shadow","Turbo Granny"}},
 }
+-- A forced attack can hit the current enemy or another random enemy.
+-- Try a later entry and an earlier one. There is no target selector.
+local monsterTrials={
+    {{"Hamon Practitioners","Ninja Mice"},{"The Last Vampire","Witch of Envy"},{"Restructurer","Turbo Granny"},
+        {"Nameless Monster","Calligraphy Brush"},{"Mother Shadow","Cavalry Captain"}},
+    {{"Hamon Practitioners","Ninja Mice"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Majin Warrior","Turbo Granny"},{"Mother Shadow","Cavalry Captain"}},
+}
+local monsterCoreTrials={
+    {{"The Last Vampire","Ninja Mice"},{"Majin Warrior","Holy Sword"},{"The Miracle","Witch of Envy"},
+        {"Nameless Monster","Calligraphy Brush"},{"Mother Shadow","Death Surgeon"}},
+    {{"The Last Vampire","Ninja Mice"},{"Nameless Monster","Calligraphy Brush"},{"The Miracle","Witch of Envy"},
+        {"Restructurer","Cavalry Captain"},{"Mother Shadow","Death Surgeon"}},
+}
 local function hasCircle(s)
     local used=s.usedUp or {}
     return table.find(s.supports or {},1000000060) and not used[1000000060] and not used["1000000060"]
@@ -507,16 +497,16 @@ end
 local function pairedPlan(cards,supports,match,loss,trials,s)
     local reversal=trials==reversalTrials
     local relay=trials==deerTrials or trials==dodgeTrials
+    local monster=trials==monsterTrials or trials==monsterCoreTrials
     local available,gear={},{}
     for _,v in ipairs(cards) do
-        if reversal or relay or not match.villains[v.id] then available[v.name]=v end
+        if monster or reversal or relay or not match.villains[v.id] then available[v.name]=v end
     end
     for _,v in ipairs(supports) do gear[v.name]=v.id end
     -- Only this exact Mother Shadow pairing uses Circle in the rear.
     if trials==deerTrials and hasCircle(s) then gear["Alchemy Circle"]=1000000060 end
     for _,pairsList in ipairs(trials) do
-        local p={name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
-            omit=if reversal then "DMG_LIFESTEAL" else "HP_REDUC"}
+        local p={name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0}
         for i,pair in ipairs(pairsList) do
             local card,sup=available[pair[1]],gear[pair[2]]
             if not card or not sup then break end
@@ -527,18 +517,21 @@ local function pairedPlan(cards,supports,match,loss,trials,s)
         end
         if #p.attack~=#pairsList then continue end
         local order=table.concat(p.attack,",")
-        if loss.orders[order] or (not relay and loss.teams[teamKey(order)]) then continue end
+        if monster then
+            p.name=if trials==monsterCoreTrials then "Core" else "Monster"
+        elseif loss.orders[order] or (not relay and loss.teams[teamKey(order)]) then continue end
         p.targets=table.clone(p.attack)
         local lead=table.find(p.support,gear["Witch of Envy"])
         p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
         p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
-        relicFor(p,match,loss)
-        if relay then
-            p.relic="relic_evolution"
-            p.comparison=if trials==deerTrials then "Keep Deer Girl behind the opener" else "Multi-hit attacks for Blue Judas"
+        if monster then
+            if loss[p.key] then continue end
+            p.comparison="Brush + Nameless Monster • Random forced attacks"
+            return p
         end
-        if reversal and match.opening*0.675>match.stats[p.attack[1]].hp*match.support then
-            p.relic="relic_evolution"
+        compareStats(p,match)
+        if relay then
+            p.comparison=if trials==deerTrials then "Keep Deer Girl behind the opener" else "Multi-hit attacks for Blue Judas"
         end
         return p
     end
@@ -563,7 +556,7 @@ local function pushbackPlan(cards,supports,history,floor)
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=floor or h.gain~=0 then break end
-        if h.omit~="DMG_LIFESTEAL" or h.relic~="relic_unyielding" or not h.support
+        if h.relic~=EVOLUTION or not h.support
             or table.concat(h.support,",")~=supportKey or tonumber(h.attack:match("^%d+"))~=lead then continue end
         local r=results[h.attack] or {used=0,samples=0,score=0}
         results[h.attack]=r
@@ -588,7 +581,7 @@ local function pushbackPlan(cards,supports,history,floor)
     end
     local function lineup(ids,description)
         local p={name="Pushback",attack=ids,support=attached,targets=table.clone(ids),lines={},tags=0,
-            carry="Six Path",omit="DMG_LIFESTEAL",relic="relic_unyielding",comparison=description,
+            carry="Six Path",comparison=description,
             key="Pushback/"..table.concat(ids,",").."/"..supportKey}
         for i,id in ipairs(ids) do
             local v=byId[id]
@@ -647,7 +640,7 @@ local function refineFinish(history,floor,match,cards,supports,loss)
             end
         end
         if not h.omit or not h.support or #h.support~=5 or not h.targets or #h.targets~=5
-            or (h.relic~="relic_evolution" and h.relic~="relic_unyielding") then continue end
+            or h.relic~=EVOLUTION then continue end
         local g=groups[key] or {n=0,sum=0,peak=0}
         groups[key]=g
         local score=0.55*o.down/5+0.45*(1-o.hpLeft)
@@ -721,7 +714,7 @@ local function refineFinish(history,floor,match,cards,supports,loss)
     if not index then return end
     targets[index]=chosen.id
     local p={name="Adapt",key="Adapt/"..chosen.key,attack=chosen.ids,support=table.clone(h.support),
-        targets=targets,tags=0,lines={},carry=byId[targets[1]].name,relic=h.relic,omit=preferredOmit(h.omit),
+        targets=targets,tags=0,lines={},carry=byId[targets[1]].name,
         comparison=("%s survived %d/%d • testing %s in slot %d"):format(target,hits,samples,byId[chosen.id].name,chosen.slot)}
     for i,id in ipairs(p.attack) do
         p.tags+=math.sign(byId[id].mult-1)
@@ -730,7 +723,7 @@ local function refineFinish(history,floor,match,cards,supports,loss)
     return p
 end
 -- Allow up to six attempts for a very close finish, otherwise three.
-local function retryBest(history,s,cards,supports,cap,skipGluttony)
+local function retryBest(history,s,cards,supports,cap)
     local counts,best,high,close={},nil,0,false
     local available,gear={},{}
     for _,v in ipairs(cards) do available[v.id]=true end
@@ -749,8 +742,7 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
         local near=o.down==o.total-1 and o.hpLeft<=0.12
         if not h.key or counts[loadoutKey(h)]>=(if near then 6 else 3) then continue end
         if not h.support or not h.targets or not h.omit or not h.carry or not h.lines then continue end
-        if h.relic~="relic_evolution" and h.relic~="relic_unyielding"
-            and (skipGluttony or h.relic~="relic_gluttony") then continue end
+        if h.relic~=EVOLUTION then continue end
         local ids={}
         for str in h.attack:gmatch("%d+") do
             if available[tonumber(str)] then table.insert(ids,tonumber(str)) end
@@ -765,7 +757,7 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
         if ok and score>high then
             close=near
             best={name=h.name,attack=ids,support=h.support,targets=h.targets,tags=h.tags or 0,lines=h.lines,
-                key=h.key,carry=h.carry,omit=preferredOmit(h.omit),relic=h.relic,
+                key=h.key,carry=h.carry,
                 comparison=("Retry • %d/%d down, %.1f%% enemy HP left"):format(o.down,o.total,o.hpLeft*100)}
             high=score
         end
@@ -902,7 +894,7 @@ local function corePlan(s,cards,supports,cap,history,match)
         if score<=high then return end
         high=score
         local p={name="Core",key=key,attack=ids,support=support,targets={},lines={},tags=0,
-            relic="relic_evolution",omit="HP_REDUC",comparison=reason}
+            comparison=reason}
         if r then p.comparison="Retry • Attempts on this wave: "..r.count end
         for i,v in ipairs(team) do
             p.tags+=math.sign(v.mult-1)
@@ -959,10 +951,24 @@ local function corePlan(s,cards,supports,cap,history,match)
     return best
 end
 
-function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort,coreOnly)
+local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
+    local shining=match and match.enemies and match.enemies["Shining One"]
+    if not s.deckLocked and cap==5 and shining and shining.position==4 and match.size==5 then
+        local tried={}
+        local mode=if coreOnly then "Core" else "Monster"
+        for i=#history,1,-1 do
+            local h=history[i]
+            if h.finish~=s.floor or h.gain~=0 then break end
+            if h.name==mode and h.key then tried[h.key]=true end
+        end
+        local retry,close=retryBest(history,s,cards,supports,cap)
+        if retry and (not coreOnly or retry.name=="Core") and (close or retry.name==mode) then return retry end
+        local p=pairedPlan(cards,supports,match,tried,if coreOnly then monsterCoreTrials else monsterTrials,s)
+        if p then return p end
+    end
     if coreOnly then return corePlan(s,cards,supports,cap,history,match) end
     local mod=(s.modifier or {}).id
     local last=history[#history]
@@ -982,7 +988,7 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     end
     local relayRetry=relay and last and last.name=="Relay" and last.finish==s.floor and last.gain==0
     if (stalled or relayRetry) and not s.deckLocked and match and s.loadoutEnabled then
-        local retry,close=retryBest(history,s,cards,supports,cap,skipGluttony)
+        local retry,close=retryBest(history,s,cards,supports,cap)
         if close then return retry end
         if cap==5 and match.size==5 and match.front=="Shining One" and
             (opp["Witch of Dreams"] or opp["Ice Captain"]) then
@@ -1019,7 +1025,7 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
         if lineup then return lineup end
     end
     if #cards<cap then return nil end
-    if not skipGluttony and not s.deckLocked and s.loadoutEnabled and stalled then
+    if not skipLastStand and not s.deckLocked and s.loadoutEnabled and stalled then
         local trial=lastStand(cards,supports,cap,mod,loss,match)
         if trial then return trial end
     end
@@ -1078,8 +1084,24 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             if score>high then best,high=p,score end
         end
     end
-    relicFor(best,match,loss)
+    compareStats(best,match)
     return best
+end
+
+function P.select(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
+    local p=selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
+    if not p then return end
+    p.relic=EVOLUTION
+    -- Preserve the history field without using it to request any resets.
+    p.omit="HP_REDUC"
+    local gear=s.loadout
+    if gear and gear.const and remainingStars(gear)<=0 then
+        p.omit="mixed"
+        for _,key in ipairs(branches) do
+            if (gear.const[key] or 0)==0 then p.omit=key; break end
+        end
+    end
+    return p
 end
 
 function P.outcome(state)

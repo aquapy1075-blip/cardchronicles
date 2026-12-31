@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.57** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.58** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -30,11 +30,15 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 | 4 | Restructurer | Cavalry Captain |
 | 5 | Mother Shadow | Death Surgeon |
 
-Core uses Evolution and maxes every constellation path except damage reduction. The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. With the full team available, the planner can reorder attackers or replace either Restructurer or Majin Warrior. Supports stay in their original slots.
+The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. With the full team available, the planner can reorder attackers or replace either Restructurer or Majin Warrior. Supports stay in their original slots except for the Brush trial below.
 
 Auto Tournament excludes **Smoke Admiral** and **Kazutrash (Kazuma)** from new teams and saved retries. A locked team finishes with its existing cards.
 
-**Constellation** prioritizes Dodge and Damage at level 5 for every automatic team, including retries saved in older versions. If the server rejects Dodge before the main paths are complete, the planner fills Damage and HP first. Draft upgrade priorities are unchanged.
+**Evolution** is the only relic equipped automatically for new runs. Locked teams keep their existing equipment. If the server refuses Evolution, the script waits before trying again.
+
+**Constellation** never resets allocated stars. Unspent stars go to Damage, Crit, Lifesteal, HP and Dodge in that order, up to five levels per path. If all 25 stars are spent, the existing distribution stays in place. Draft priorities are unchanged.
+
+**Shining One** in slot four of a confirmed five-enemy rematch unlocks two trials with Nameless Monster and Calligraphy Brush. Both modes try slot four first. Core next tries slot two, and regular teams try slot three. This pairing can force an enemy to attack itself or another random enemy. It cannot guarantee a hit on Shining One. The pairing is a situational exception to the Core stat cutoff.
 
 After a confirmed loss against Terrible Tornado, Zenin Woman, Gunmaster, The Phoenix and Number 8, Core tries two Six Path lineups to push Tornado to the back. The next option is Hamon Practitioners, The Last Vampire, The Miracle, Restructurer and Mother Shadow. All three keep the original support order. Close retries still take priority.
 
@@ -46,7 +50,7 @@ Turn **Core team** off to use the other strategies below, including **Prefer The
 
 **Adapt** looks for an enemy that survived at least three battles and at least 60% of the complete reports on the current five-enemy wave. After eligible retries, it ranks teams by their best and average results. It tests one change in slots 3–5, keeping the first two attackers, the carry, rear helpers, support positions, relic and stars. The loadout panel shows the survivor count and the new pick. The planner skips combinations already attempted and returns to other strategies after eight Adapt results in the recent history.
 
-**Relay** keeps Holy Sword immediately before The Miracle with Witch of Envy. Against Soul Warrior followed by Deer Girl with Camera Girl present, it opens without Six Path to avoid bringing the summoner forward. Against Blue Judas in slot three with Fairy Tactician present, it positions The Last Vampire in slot two or three to try to exhaust both dodges. These trials use Evolution and max every path except damage reduction. Relay can run before Prefer The Miracle and falls back when its complete lineups have been tried or are unavailable.
+**Relay** keeps Holy Sword immediately before The Miracle with Witch of Envy. Against Soul Warrior followed by Deer Girl with Camera Girl present, it opens without Six Path to avoid bringing the summoner forward. Against Blue Judas in slot three with Fairy Tactician present, it positions The Last Vampire in slot two or three to try to exhaust both dodges. Relay can run before Prefer The Miracle and falls back when its complete lineups have been tried or are unavailable.
 
 The planner accounts for Abyss Sovereign and Solid Frame HP bonuses. A matching loss can include an extra Angry Deer. Stale pending attempts are discarded if intervening manual results have displaced their place in the server history.
 
@@ -60,13 +64,13 @@ Against **Hero of Humanity**, the planner lowers the priority of Villains. After
 
 **Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer and Majin Warrior in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. Chimera Puppeteer is limited to this formation's first slot. Alchemy Circle is also allowed on Mother Shadow in Relay's fifth slot against Deer Girl.
 
-Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can reset and reassign the tournament's 25 stars, equip a tournament relic, enter runs and spend available draft rerolls on weak offers. Existing draft picks are preserved. Turning it off stops further actions and leaves the current run and loadout in place.
+Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can spend unused stars, equip Evolution, enter runs and spend available draft rerolls on weak offers. Turning it off stops further actions and leaves the current run and loadout in place.
 
 **Tournament upgrades** shows confirmed picks and rerolls remaining. Empty milestones come first. The planner rerolls fully blocked offers and sets a higher bar when more rolls remain. It considers support coverage, build, modifier, current bonuses and stat caps. With at least two rerolls left it can also replace weak picks, including extra Executioner stacks. **Rerolling a selected upgrade removes its current effect immediately.** A stronger replacement is not guaranteed.
 
-The planner compares eight regular builds. It rewards cards that helped clear recent floors and rotates repeated picks after four losses at the same floor. When the last defeat matches the next fight, it considers enemy dodges, crowd control, overkill, hit reactions and the opening matchup. It chooses between Evolution and Unyielding using estimated stats, opening damage and recent losses. Relics that helped clear a floor receive a smaller penalty. A locked run keeps its current relic until the next fresh entry. The last 20 results and current automated attempt are stored in `CardChronicles/MultiBoss/<userId>/tournament.json` when file access is available. Learning resets for a new week or bracket.
+The planner compares eight regular builds. It rewards cards that helped clear recent floors and rotates repeated picks after four losses at the same floor. When the last defeat matches the next fight, it considers enemy dodges, crowd control, overkill, hit reactions and the opening matchup. The last 20 results and current automated attempt are stored in `CardChronicles/MultiBoss/<userId>/tournament.json` when file access is available. Learning resets for a new week or bracket.
 
-After two attempts without progress on the same floor, **Last Stand** can try Gluttony with a carry in the last slot and a full support lineup. It avoids retreating openers and skips another trial while a Gluttony loss on that floor remains in recent history. The Tournament relic picker accepts the relic ID only. The script cannot verify which slot receives the buff and leaves regular relic bindings alone. E.N.D. and Conjuring are excluded from automatic picks.
+After two attempts without progress on the same floor, **Last Stand** can try a carry in the last slot with a full support lineup. It avoids retreating openers and keeps Evolution equipped.
 
 The tab shows the bracket rank, second-place floor and remaining clears to pass second place. It keeps climbing at rank 3 or 4, even on a tied floor. Once ranked first or second, it lets the current attempt finish and watches the leaderboard. It resumes if displaced while enabled. Placement depends on the weekly pool, opponents and combat results.
 

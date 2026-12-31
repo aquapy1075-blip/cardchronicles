@@ -6,17 +6,17 @@ return function(ctx)
     local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
         Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
+        Description="Climb to top 2. Uses Evolution and spends unused stars on damage first. Never resets stars. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
     local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
-    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Dodge + Damage first • 25 stars"})
+    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Evolution • Damage first • No star resets"})
     local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
     local drafts,rules={},nil
-    local waveFloor,match,gluttonyRejected,shortRejected
+    local waveFloor,match,shortRejected
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
@@ -59,9 +59,8 @@ return function(ctx)
             gear:SetDesc("Current team • "..p.relic:sub(7).." • Keeping equipped stars")
             return
         end
-        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal",HP_REDUC="Damage reduction"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
-            "\nDodge + Damage first • Skip "..omit..(if p.comparison then "\n"..p.comparison else ""))
+            "\nDamage first • No star resets"..(if p.comparison then "\n"..p.comparison else ""))
     end
     local function call(name,arg)
         if not live() then return end
@@ -86,7 +85,7 @@ return function(ctx)
         end
         table.clear(pending)
         table.clear(drafts)
-        waveFloor,match,gluttonyRejected,shortRejected=nil,nil,nil,nil
+        waveFloor,match,shortRejected=nil,nil,nil
         quietSince,lastFloor,resumeAfter=nil,nil,0
         rank,cut,boardTime,rankChecked,unconfirmed=nil,nil,nil,false,0
         displayResults()
@@ -269,7 +268,7 @@ return function(ctx)
             local ok,info=pcall(ctx.matchup,s)
             waveFloor,match=waveKey,if ok then info else nil
         end
-        local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor,
+        local p=P.select(s,defs,ctx.base,axis,memory.recent,match,false,
             preferMiracle.Value,shortRejected==s.floor,core.Value)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
@@ -277,25 +276,16 @@ return function(ctx)
         if delay then return delay end
         if s.loadoutEnabled then
             if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
-            local name,arg=P.nextGear(p,s.loadout,pending.mainFirst)
+            local name,arg=P.nextGear(p,s.loadout)
             if name then
-                local signature=name.."/"..tostring(if type(arg)=="table" then arg.key else arg)
+                local signature=name.."/"..tostring(if type(arg)=="table" then arg.key.."/"..arg.level else arg)
                 if pending.action==signature and ctx.now()-pending.at<12 then
                     note("Waiting for loadout confirmation")
                     return 3
                 end
-                pending={action=signature,at=ctx.now(),mainFirst=pending.mainFirst}
+                pending={action=signature,at=ctx.now()}
                 note("Preparing "..p.name.." • "..tostring(s.loadout.constUsed or 0).."/25 stars")
-                local result,reason=call(name,arg)
-                if not result then
-                    if name=="TournamentConstPurchase" and arg.key=="HP_DODGE" and reason then
-                        -- Some loadouts may require the main paths before a side branch.
-                        pending.mainFirst=true
-                    elseif name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
-                        gluttonyRejected=s.floor
-                    end
-                    return 12
-                end
+                if not call(name,arg) then return 12 end
                 return 1.5
             end
         end

@@ -32,7 +32,7 @@ local function check(p,opener,slots)
     assert(p.support[1]==1000000060 and p.support[2]==1000000032)
     assert(p.support[3]==1000000923 and p.support[4]==1000000910)
     if slots==5 then assert(p.attack[5]==1000000319 and p.support[5]==1000000062) end
-    assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding")
+    assert(p.relic=="relic_evolution")
 end
 local history={}
 for i,opener in ipairs({1000000095,1000000099,1000000081,1000000083,1000000082,1000000095}) do
@@ -106,7 +106,7 @@ for _,opener in ipairs({355,52,1000000117}) do
 end
 assert(pick().name~="Vanguard" and pick().name~="Miracle")
 local reversal=pick()
-assert(reversal.name=="Reversal" and reversal.omit=="DMG_LIFESTEAL" and reversal.relic=="relic_evolution")
+assert(reversal.name=="Reversal" and reversal.omit=="HP_REDUC" and reversal.relic=="relic_evolution")
 assert(reversal.attack[1]==41 and reversal.attack[2]==1000000321)
 local fight={floor=339,fightType="tournament",roster={p2={
     {currentHp=0,maxHp=100},{currentHp=10,isDead=true,maxHp=100},{currentHp=0,maxHp=100},
@@ -159,7 +159,7 @@ table.clear(recent)
 for i=1,2 do table.insert(recent,{name="Guard",attack="41,42,52,35,355",finish=360,gain=0}) end
 local seed=pick()
 assert(seed.name=="Pushback" and seed.attack[1]==1000000081 and seed.attack[4]==1000000319)
-assert(seed.support[1]==1000000923 and seed.relic=="relic_unyielding" and seed.omit=="DMG_LIFESTEAL")
+assert(seed.support[1]==1000000923 and seed.relic=="relic_evolution" and seed.omit=="HP_REDUC")
 local function loss361(p,down,left)
     mem.active=P.start(p,s)
     mem.active.outcome={floor=361,total=5,down=down,hpLeft=left}
@@ -286,7 +286,7 @@ assert(match.enemies.Noir.monster and match.enemies.Noir.position==5)
 local guard={name="Guard",attack={1000000319,41,1000000099,42,1000000095},
     targets={1000000319,41,1000000099,42,1000000095},carry="The Last Vampire",
     support={1000000923,1000000021,1000000025,1000000910,1000000062},lines={},tags=3,
-    key="Guard/test",omit="DMG_CRIT",relic="relic_unyielding"}
+    key="Guard/test",omit="HP_REDUC",relic="relic_evolution"}
 local function lose366(p,close)
     mem.active=P.start(p,s)
     local left={{name="Noir",hp=if close then 0.25 else 1}}
@@ -329,3 +329,39 @@ assert(pick().name=="Adapt" and pick().key~=adapted.key)
 for _,h in ipairs(recent) do h.outcome.survivors=nil end
 assert(pick().name~="Adapt")
 print("PASS Tournament recurring survivors, single-slot adjustments, exclusions and missing HP reports")
+
+-- A confirmed Shining One in slot four allows the Brush pairing in either mode.
+s.floor=373
+names={"The Vandal","Terrible Tornado","Primera Espada","Shining One","Psychic Girl"}
+enemyIds={314,86,56,924,18}
+s.deaths={{f=374,t=120,w=enemyIds}}
+match=P.matchup(s,api)
+for _,core in ipairs({true,false}) do
+    local h={}
+    local function select374()
+        return P.select(s,defs,base,axis,h,match,false,false,false,core)
+    end
+    for _,slot in ipairs({4,if core then 2 else 3}) do
+        local p=select374()
+        assert(p.attack[slot]==1000000321 and p.support[slot]==1000000910)
+        assert(p.relic=="relic_evolution" and p.comparison:find("Brush"))
+        table.insert(h,{name=p.name,key=p.key,attack=table.concat(p.attack,","),finish=373,gain=0})
+    end
+    assert(not (select374().comparison or ""):find("Brush"))
+    table.clear(h)
+    for _,id in ipairs({1000000321,1000000910}) do
+        s.usedUp[tostring(id)]=true
+        local p=select374()
+        assert(not table.find(p.attack,id) and not table.find(p.support,id))
+        s.usedUp={}
+    end
+    local p=select374()
+    local saved={recent=h,active=P.start(p,s)}
+    saved.active.outcome={floor=374,down=4,total=5,hpLeft=0.08}
+    table.insert(s.deaths,{f=374,t=121+#s.deaths,w=enemyIds})
+    assert(P.observe(saved,s)=="lost")
+    assert(select374().key==p.key)
+    h[1].relic="relic_unyielding"
+    assert(select374().relic=="relic_evolution" and select374().key~=p.key)
+end
+print("PASS Shining One, Brush pairing, missing cards and Evolution-only retries")

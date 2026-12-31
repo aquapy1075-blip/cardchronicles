@@ -81,10 +81,7 @@ local tried={}
 local vampire=0
 for i=1,10 do
     local p=P.select(highFloor,defs,base,axis,tried,late)
-    assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding" or p.relic=="relic_gluttony")
-    if p.relic=="relic_gluttony" then
-        assert(i==3 and p.targets[1]==p.attack[5] and p.support[5]==101)
-    end
+    assert(p.relic=="relic_evolution")
     assert(not late.monsters[p.attack[1]])
     if i==1 then assert(table.find(p.attack,2) or table.find(p.attack,5)) end
     if table.find(p.attack,2) then vampire+=1 end
@@ -97,12 +94,11 @@ local loss={}
 for i=1,3 do
     local chosen=P.select(retry,defs,base,axis,loss,matchup)
     if i==1 then
-        assert(chosen.relic=="relic_unyielding" and chosen.comparison)
+        assert(chosen.relic=="relic_evolution" and chosen.comparison)
     elseif i==2 then
-        -- Guard's extra mitigation weight can justify a second attempt.
-        assert(chosen.name=="Guard" and chosen.relic=="relic_unyielding")
+        assert(chosen.name=="Guard" and chosen.relic=="relic_evolution")
     else
-        assert(chosen.relic=="relic_gluttony" and chosen.name=="Last Stand")
+        assert(chosen.relic=="relic_evolution" and chosen.name=="Last Stand")
         assert(chosen.targets[1]==chosen.attack[5] and chosen.support[5]==101)
         assert(not table.find(chosen.attack,1))
         local normal=P.select(retry,defs,base,axis,loss,matchup,true)
@@ -116,25 +112,25 @@ for i=1,3 do
     table.insert(loss,{attack=table.concat(chosen.attack,","),ids=chosen.attack,start=237,finish=237,gain=0,
         relic=chosen.relic,name=chosen.name,key=chosen.key})
 end
-assert(P.select(retry,defs,base,axis,loss,matchup).relic~="relic_gluttony")
+assert(P.select(retry,defs,base,axis,loss,matchup).relic=="relic_evolution")
 local reduced=state()
 reduced.floor=237
 reduced.attackerCap=4
 local stalled={loss[1],loss[2]}
 local four=P.select(reduced,defs,base,axis,stalled,matchup)
-assert(four.relic=="relic_gluttony" and four.attack[4]==four.targets[1] and four.support[4]==101)
+assert(four.relic=="relic_evolution" and four.attack[4]==four.targets[1] and four.support[4]==101)
 reduced.supports={101,102,103}
-assert(P.select(reduced,defs,base,axis,stalled,matchup).relic~="relic_gluttony")
+assert(P.select(reduced,defs,base,axis,stalled,matchup).relic=="relic_evolution")
 local advanced=table.clone(loss[1])
 advanced.gain=1
 local nextPlan=P.select(retry,defs,base,axis,{advanced},matchup)
-assert(nextPlan.relic=="relic_unyielding")
+assert(nextPlan.relic=="relic_evolution")
 local oldGear={const={},relic="relic_conjuring"}
 for _,key in ipairs({"HP_MAIN","DMG_MAIN","DMG_LIFESTEAL","DMG_CRIT","HP_REDUC","HP_DODGE"}) do
     if key~=nextPlan.omit then oldGear.const[key]=5 end
 end
 local action,relic=P.nextGear(nextPlan,oldGear)
-assert(action=="TournamentRelicEquip" and relic=="relic_unyielding")
+assert(action=="TournamentRelicEquip" and relic=="relic_evolution")
 s.attackerCap=4
 s.usedUp["2"]=true
 s.usedUp["101"]=true
@@ -182,15 +178,21 @@ balanced.tags=2
 assert(P.draft(sustain,check,balanced,rules).option==1)
 check.draft.totals.lifestealPct=25
 assert(P.draft(sustain,check,first,rules).option==2)
-assert(P.nextGear(first,{const={HP_REDUC=2}})=="TournamentConstRefund")
-local _,partial=P.nextGear({omit="HP_DODGE"},{const={HP_DODGE=2}})
-assert(partial.key=="HP_DODGE" and partial.level==5)
+local _,partial=P.nextGear(first,{const={HP_REDUC=2,HP_DODGE=2}})
+assert(partial.key=="DMG_MAIN" and partial.level==5)
+local full={const={DMG_MAIN=5,DMG_LIFESTEAL=5,HP_MAIN=5,HP_DODGE=5,HP_REDUC=5},relic="relic_evolution"}
+assert(not P.nextGear(first,full))
+full.relic="relic_gluttony"
+local equip,only=P.nextGear({relic="relic_unyielding"},full)
+assert(equip=="TournamentRelicEquip" and only=="relic_evolution")
+full.const.HP_MAIN=4
+local buy,one=P.nextGear(first,full)
+assert(buy=="TournamentConstPurchase" and one.key=="DMG_CRIT" and one.level==1)
 local l={const={}}
 for i=1,5 do
     local action,arg=P.nextGear(first,l)
     assert(action=="TournamentConstPurchase" and arg.level==5)
-    if i==1 then assert(arg.key=="HP_DODGE") end
-    if i==2 then assert(arg.key=="DMG_MAIN") end
+    assert(arg.key==({"DMG_MAIN","DMG_CRIT","DMG_LIFESTEAL","HP_MAIN","HP_DODGE"})[i])
     l.const[arg.key]=5
 end
 assert(P.nextGear(first,l)=="TournamentRelicEquip")
@@ -227,19 +229,20 @@ local function fixture(start,saved)
     end
     packet("GetState",function() return f.s end)
     packet("GetLeaderboard",function() return f.board end)
-    packet("ConstRefund",function() assert(not f.s.deckLocked); f.s.loadout={const={},constUsed=0} end)
+    packet("ConstRefund",function() error("must not reset stars") end)
     packet("ConstPurchase",function(a)
         assert(not f.s.deckLocked)
         if f.reject then return {ok=false,reason="Rejected"} end
         if f.requireMain and a.key=="HP_DODGE" and not f.s.loadout.const.HP_MAIN then
             return {ok=false,reason="Requires HP"}
         end
+        f.s.loadout.constUsed+=a.level-(f.s.loadout.const[a.key] or 0)
         f.s.loadout.const[a.key]=a.level
-        f.s.loadout.constUsed+=a.level
     end)
     packet("RelicEquip",function(id)
         assert(not f.s.deckLocked and type(id)=="string")
-        if id=="relic_gluttony" and f.rejectTrial then
+        assert(id=="relic_evolution")
+        if f.rejectTrial then
             f.trialRequests=(f.trialRequests or 0)+1
             return {ok=false,reason="Not available"}
         end
@@ -301,13 +304,21 @@ assert(gated.entries==1 and gated.s.loadout.const.HP_DODGE==5 and gated.s.loadou
 local trial=trialFixture()
 trial.toggle:SetValue(true)
 trial:step(10)
-assert(trial.entries==1 and trial.s.loadout.relic=="relic_gluttony")
-assert(trial.s.deck.attack[5]==trial.saved.active.targets[1] and trial.s.deck.support[5]==101)
+assert(trial.entries==1 and trial.s.loadout.relic=="relic_evolution")
+local existing=state()
+existing.loadout=full
+existing.loadout.const.HP_MAIN=5
+existing.loadout.constUsed=25
+local spent=fixture(existing)
+spent.toggle:SetValue(true)
+spent:step(6)
+assert(spent.entries==1 and spent.s.loadout.const.HP_REDUC==5 and not spent.s.loadout.const.DMG_CRIT)
+assert(spent.s.loadout.relic=="relic_evolution")
 local refused=trialFixture()
 refused.rejectTrial=true
 refused.toggle:SetValue(true)
 refused:step(22)
-assert(refused.entries==1 and refused.trialRequests==1 and refused.s.loadout.relic~="relic_gluttony")
+assert(refused.entries==0 and refused.trialRequests>=1 and not refused.s.loadout.relic)
 local f=fixture(state())
 f:step(3)
 assert(f.actions==0)
