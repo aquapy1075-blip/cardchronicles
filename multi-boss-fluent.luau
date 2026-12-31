@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.49"
+local SCRIPT_VERSION = "1.50"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -2079,7 +2079,7 @@ return function(ctx)
             if rolling then
                 table.insert(lines,("Slot %d • %d / %s pots reserved this run"):format(slot,r.used,max or "—"))
             end
-            if not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
+            if key=="unknown" or not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
             if selected(if late then opts.targets else opts.early,key) then
                 ends[slot]=true
             elseif late then
@@ -2093,9 +2093,13 @@ return function(ctx)
             table.insert(lines,msg)
             return ends,table.concat(lines,"\n")
         end
+        if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
         if not opts.enabled then return done("Enable Auto end Infinite first") end
         if next(ends) then return done("Target reached • ending Infinite") end
+        -- A weather notification can check Auto End immediately. Only the
+        -- regular worker may spend potions, even during rapid weather changes.
+        if opts.endOnly then return done("Checking weather") end
         if not start then return done("Enter a positive whole floor") end
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
         if not batch then return done("Enter a positive whole number of pots per roll") end
@@ -2125,7 +2129,61 @@ end
     end)()
     local weatherAt=0
     local function serverTime() return workspace:GetServerTimeNow() end
-    local function weatherKey() return normalize(client.GetActiveWeatherKey()) end
+    local makeWeather=(function()
+-- BEGIN WEATHER STATE
+-- The game's limited-event panel can leave the last weather key cached.
+-- Use its snapshot only to bootstrap; live sync/update packets supersede it.
+return function(now,normalize)
+    local key,active,revision="unknown",nil,0
+    local function clear()
+        if key~="clear" then revision+=1 end
+        key,active="clear",nil
+    end
+    local function current()
+        if active and active.expiresAt<=now() then clear() end
+        return key,active,revision
+    end
+    local function receive(data,bootstrap)
+        if bootstrap and key~="unknown" then return false end
+        if type(data)~="table" then return false end
+        if data.active==false then
+            clear()
+            return true
+        end
+        if not data.active or type(data.key)~="string" or data.key=="" then return false end
+        local stamp=now()
+        local remaining=tonumber(data.timeRemaining or data.duration)
+        local expires=tonumber(data.expiresAt) or (remaining and stamp+remaining)
+        if not expires then return false end
+        local incoming=normalize(data.key)
+        if expires<=stamp or incoming=="clear" or (remaining and remaining<=0) then
+            if active and active.expiresAt>stamp and expires<active.expiresAt then return false end
+            clear()
+            return true
+        end
+        if key~=incoming or not active or math.abs(active.expiresAt-expires)>2 then
+            revision+=1
+        else
+            expires=active.expiresAt
+        end
+        active=table.clone(data)
+        active.expiresAt=expires
+        key=incoming
+        return true
+    end
+    return current,receive
+end
+-- END WEATHER STATE
+    end)()
+    local currentWeather,receiveWeather=makeWeather(serverTime,normalize)
+    local function weatherKey() return (currentWeather()) end
+    local function weatherLabel(key)
+        if key=="unknown" then return "Syncing..." end
+        local row=weatherTools.rows[key]
+        return row and row.name or key
+    end
+    weatherTools.current=weatherKey
+    weatherTools.label=weatherLabel
     local itemUI
     local function stock()
         if not itemUI then itemUI=importModule(modules.ItemUI_client) end
@@ -2333,12 +2391,14 @@ end
         })
         weatherTab:AddButton({Title="Show 5 / 20 recent runs",Callback=expand})
     end
-    local function updateInfinite()
-        local weather = client.GetActiveWeatherKey()
-        local row = weatherTools.rows[normalize(weather)]
-        infiniteTools.weather = row and row.name or tostring(weather or "Clear")
+    local function updateInfinite(endOnly)
+        local weather,activeWeather = currentWeather()
+        infiniteTools.weather = weatherLabel(weather)
         local states = rendererStates()
         local lines = {"Weather: " .. infiniteTools.weather}
+        if activeWeather then
+            lines[1]..=(" • %ds left"):format(math.max(0,math.ceil(activeWeather.expiresAt-serverTime())))
+        end
         local slots,active = {},{}
         for slot = 1, 2 do
             local state = states[slot]
@@ -2352,12 +2412,13 @@ end
         local ends,report=rollUpdate({
             enabled=complete and infiniteTools.enabled,minFloor=infiniteTools.minFloor,early=infiniteTools.weathers,
             roll=rollToggle.Value,start=rollFloor.Value,batch=rollBatch.Value,max=rollMax.Value,targets=rollTargets.Value,
+            endOnly=endOnly,
         },active)
-        rollSummary:SetDesc(report)
+        if not endOnly or next(ends) then rollSummary:SetDesc(report) end
         infiniteTools.note = if not infiniteTools.enabled then "Off" else if next(slots) then "Waiting for selected weather and minimum floor" else "Waiting for Infinite"
         for slot = 1, 2 do
             local state = states[slot]
-            if ends[slot] and alive and infiniteTools.enabled and weatherKey()==normalize(weather) then
+            if ends[slot] and alive and infiniteTools.enabled and weatherKey()==weather then
                 local _, message = endRun(slot, state, state.fightId,"Auto end")
                 infiniteTools.note = message
             end
@@ -2366,14 +2427,21 @@ end
         table.insert(lines, "Auto end: " .. infiniteTools.note .. " | Minimum floor: " .. infiniteTools.minFloor)
         infiniteSummary:SetDesc(table.concat(lines, "\n"))
     end
+    local updating=false
+    local function checkInfinite(endOnly)
+        if updating or not alive or Kamio.Unloaded then return end
+        setthreadidentity(8)
+        updating=true
+        local ok=pcall(updateInfinite,endOnly)
+        updating=false
+        if not ok then
+            infiniteTools.note = "Infinite state unavailable; no end request sent"
+            infiniteSummary:SetDesc(infiniteTools.note)
+        end
+    end
     task.spawn(function()
         while alive and not Kamio.Unloaded do
-            setthreadidentity(8)
-            local ok = pcall(updateInfinite)
-            if not ok then
-                infiniteTools.note = "Infinite state unavailable; no end request sent"
-                infiniteSummary:SetDesc(infiniteTools.note)
-            end
+            checkInfinite(false)
             task.wait(1)
         end
     end)
@@ -2417,8 +2485,6 @@ end
     local urlOption = weatherTab:AddInput("CCWeatherWebhookURL", {Title = "Webhook URL", Default = "", Placeholder = "https://discord.com/api/webhooks/...", Finished = true})
     urlOption:OnChanged(function(value) weatherTools.url = tostring(value):match("^%s*(.-)%s*$"); settingsRevision += 1 end)
     local webhookStatus = weatherTab:AddParagraph({Title = "Webhook status", Content = "Off"})
-    local latest
-    local eventToken = 0
     local function selected(key)
         for name, on in pairs(weatherTools.notify) do if on and normalize(name) == key then return true end end
         return false
@@ -2428,9 +2494,10 @@ end
     end
     local function send(data, token, revision, url)
         local function valid()
-            return alive and not Kamio.Unloaded and weatherTools.webhook and token == eventToken
+            local key,_,revisionNow=currentWeather()
+            return alive and not Kamio.Unloaded and weatherTools.webhook and token == revisionNow
                 and revision == settingsRevision and url == weatherTools.url
-                and normalize(client.GetActiveWeatherKey()) == normalize(data.key)
+                and key == normalize(data.key)
                 and data.expiresAt > workspace:GetServerTimeNow() and selected(normalize(data.key))
         end
         if not valid() then return end
@@ -2480,36 +2547,33 @@ end
             end)
             refresh()
         end
-        local expires = tonumber(data.expiresAt) or workspace:GetServerTimeNow() + (tonumber(data.timeRemaining or data.duration) or 0)
-        if expires <= workspace:GetServerTimeNow() then return end
-        if not latest or normalize(latest.key) ~= key or math.abs(latest.expiresAt - expires) > 2 then
-            eventToken += 1
-            latest = table.clone(data)
-            latest.expiresAt = expires
-        end
     end
     for _, packet in ipairs({packets.WeatherSync, packets.WeatherUpdate}) do
         table.insert(connections, packet.OnClientEvent:Connect(function(data)
+            local previous=weatherKey()
+            if not alive or not receiveWeather(data) then return end
             weatherAt=serverTime()
+            if previous~=weatherKey() then task.defer(checkInfinite,true) end
             observe(data)
         end))
     end
     local function readCurrentWeather()
-        -- The cache can become ready after script/config initialization.
+        if weatherKey()~="unknown" then return end
         pcall(function()
+            local raw=client.GetActiveWeatherKey()
+            if normalize(raw)=="clear" then receiveWeather({active=false},true); return end
             for _, value in pairs(getupvalues(client.GetCurrentForGenerationUI)) do
-                if type(value) == "table" and normalize(value.key) == normalize(client.GetActiveWeatherKey()) then observe(value) end
+                if type(value)=="table" and normalize(value.key)==normalize(raw) and receiveWeather(value,true) then
+                    observe(value)
+                    return
+                end
             end
         end)
     end
     local sending = false
     local attempted = nil
     local function updateWebhook()
-        if latest and (normalize(client.GetActiveWeatherKey()) ~= normalize(latest.key)
-            or latest.expiresAt <= workspace:GetServerTimeNow()) then
-            latest = nil
-            eventToken += 1
-        end
+        local _,latest,eventToken=currentWeather()
         if not weatherTools.webhook then weatherTools.note = "Off"; return end
         if not weatherTools.url:match("^https://[^%s]+$") then weatherTools.note = "Enter an HTTPS webhook URL"; return end
         if not latest then weatherTools.note = "Waiting for active weather data"; return end
@@ -2526,7 +2590,7 @@ end
         task.spawn(function()
             local ok = pcall(send, data, token, revision, url)
             sending = false
-            if not ok and token == eventToken and revision == settingsRevision then
+            if not ok and token == select(3,currentWeather()) and revision == settingsRevision then
                 weatherTools.note = "Webhook request error. Check executor HTTP support; toggle webhook to retry."
             end
         end)
@@ -2551,7 +2615,6 @@ end
 
 -- Expedition operations run serially and retain the exact original card stacks across retries.
 do
-    local weatherClient = importModule(modules.WeatherClient_client)
     local http = game:GetService("HttpService")
     local folder = "CardChronicles/MultiBoss/" .. tostring(player.UserId)
     local queuePath = folder .. "/expedition-restart.json"
@@ -2568,7 +2631,8 @@ do
     end
     local function weatherAllowed()
         if not expedition.weatherOnly then return true end
-        local key = normalize(weatherClient.GetActiveWeatherKey())
+        local key = weatherTools.current()
+        if key=="unknown" then return false end
         for name, selected in pairs(expedition.weathers) do
             if selected and normalize(name) == key then return true end
         end
@@ -2698,7 +2762,7 @@ do
     end
     local function render()
         setthreadidentity(8)
-        expedition.weather = weatherClient.GetActiveWeatherKey() or "Clear"
+        expedition.weather = weatherTools.label(weatherTools.current())
         local lines = {}
         local age = expedition.syncedAt and math.max(0, os.clock() - expedition.syncedAt) or nil
         expedition.slots = {}

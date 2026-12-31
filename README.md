@@ -2,13 +2,15 @@
 
 ## Multi Boss + Gift ESP
 
-**1.49** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.50** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 
 ### Infinite weather and run history
+
+**Current Infinite** shows the live weather and its countdown. Auto End, weather rolls, expedition claims and notifications use the same server updates. An expired weather becomes Clear even when the game is showing a limited event. While weather is unknown, weather-dependent actions wait for sync.
 
 Enable **Auto end Infinite** and select the first weather list. The minimum floor applies throughout the run. With **Auto roll weather** enabled, **Start rolling at floor** switches to the separate **Roll and end in weather** list. The script ends on any match, including weather already active. With no targets selected it waits without spending.
 

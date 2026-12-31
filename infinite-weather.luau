@@ -82,7 +82,7 @@ return function(ctx)
             if rolling then
                 table.insert(lines,("Slot %d • %d / %s pots reserved this run"):format(slot,r.used,max or "—"))
             end
-            if not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
+            if key=="unknown" or not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
             if selected(if late then opts.targets else opts.early,key) then
                 ends[slot]=true
             elseif late then
@@ -96,9 +96,13 @@ return function(ctx)
             table.insert(lines,msg)
             return ends,table.concat(lines,"\n")
         end
+        if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
         if not opts.enabled then return done("Enable Auto end Infinite first") end
         if next(ends) then return done("Target reached • ending Infinite") end
+        -- A weather notification can check Auto End immediately. Only the
+        -- regular worker may spend potions, even during rapid weather changes.
+        if opts.endOnly then return done("Checking weather") end
         if not start then return done("Enter a positive whole floor") end
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
         if not batch then return done("Enter a positive whole number of pots per roll") end
