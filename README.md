@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.54** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.55** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -19,6 +19,22 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 **Infinite history** shows the latest five runs and can expand to twenty. It records end time in UTC+7, elapsed time, ending floor, weather, potion reservations and whether the run ended in a loss, manually or automatically. A run first seen above floor 1 shows the tracked portion only. The file is `CardChronicles/MultiBoss/<userId>/infinite-history.json` in the executor workspace.
 
 ### Auto Tournament
+
+**Core team** is on by default. Enable **Auto Tournament** to start. A locked run keeps its current team. On a fresh entry with all ten cards available and five slots, the planner starts each new wave with these pairs.
+
+| Slot | Attacker | Support |
+| --- | --- | --- |
+| 1 | The Last Vampire | Ninja Mice |
+| 2 | Majin Warrior | Holy Sword |
+| 3 | The Miracle | Witch of Envy |
+| 4 | Restructurer | Cavalry Captain |
+| 5 | Mother Shadow | Death Surgeon |
+
+Core uses Evolution and maxes every constellation path except damage reduction. The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. When changing the full team it replaces either Restructurer or Majin Warrior. A retreating substitute opens and moves The Last Vampire into the vacated slot. Supports stay in their original slots.
+
+The planner ranks substitutes by estimated attack and HP with weekly modifiers and traits. It considers up to four substitutes. Each must have at least 90% of the best substitute's power and at least 85% of the strongest eligible attacker's power. If the weekly pool lacks a core card, the planner fills the gap with the strongest available option. Smaller teams prioritize The Miracle with Witch of Envy and a Holy Sword donor when available.
+
+Turn **Core team** off to use the other strategies below, including **Prefer The Miracle**.
 
 **Adapt** looks for an enemy that survived at least three battles and at least 60% of the complete reports on the current five-enemy wave. After eligible retries, it ranks teams by their best and average results. It tests one change in slots 3–5, keeping the first two attackers, the carry, rear helpers, support positions, relic and stars. The loadout panel shows the survivor count and the new pick. The planner skips combinations already attempted and returns to other strategies after eight Adapt results in the recent history.
 

@@ -205,6 +205,7 @@ local function fixture(start,saved)
     end
     function tab:AddToggle(id,info)
         local o={Value=info.Default}
+        if id=="CCTournamentCore" then f.core=o end
         function o:OnChanged(fn) self.fn=fn; fn(self.Value) end
         function o:SetValue(v) self.Value=v; self.fn(v) end
         f.toggle=o
@@ -275,8 +276,16 @@ end
 local function trialFixture()
     local st=state()
     st.floor=237
-    return fixture(st,{week=23,bracket=2,recent=table.clone(stalled)})
+    local f=fixture(st,{week=23,bracket=2,recent=table.clone(stalled)})
+    f.core.Value=false
+    return f
 end
+local core=fixture(state())
+assert(core.core.Value and not core.toggle.Value)
+core.toggle:SetValue(true)
+core:step(10)
+assert(core.entries==1 and core.saved.active.name=="Core")
+assert(table.concat(core.s.deck.attack,",")=="2,5,10,8,7")
 local trial=trialFixture()
 trial.toggle:SetValue(true)
 trial:step(10)

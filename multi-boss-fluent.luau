@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.54"
+local SCRIPT_VERSION = "1.55"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -5122,10 +5122,149 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
     return best,close
 end
 
-function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
+local coreNames={"The Last Vampire","Majin Warrior","The Miracle","Restructurer","Mother Shadow"}
+local coreGear={"Ninja Mice","Holy Sword","Witch of Envy","Cavalry Captain","Death Surgeon"}
+local coreSlots={{3},{1,3},{1,3,5},{1,2,3,5},{1,2,3,4,5}}
+
+-- Compare only teams rebuilt from the current pool. Old strategies and unavailable
+-- cards must never re-enter through a saved close loss.
+local function coreResults(history,floor)
+    local results={}
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=floor or h.gain~=0 then break end
+        if h.name~="Core" or not h.key then continue end
+        local r=results[h.key] or {count=0,limit=1,peak=0,sum=0,reports=0,last=i}
+        results[h.key]=r
+        r.count+=1
+        local o=h.outcome
+        if not o or o.floor~=floor+1 or o.total<1 then continue end
+        local score=0.55*o.down/o.total+0.45*(1-o.hpLeft)
+        r.peak=math.max(r.peak,score)
+        r.sum+=score
+        r.reports+=1
+        if o.total>=3 and o.down/o.total>=0.6 then
+            r.limit=math.max(r.limit,if o.down==o.total-1 and o.hpLeft<=0.12 then 6 else 3)
+        end
+    end
+    return results
+end
+
+local function corePlan(s,cards,supports,cap,history,match)
+    cap=math.min(cap,#cards)
+    if cap==0 then return end
+    local slots=coreSlots[cap]
+    local main,bench,gear={},{},{}
+    local stats=match and match.stats or {}
+    local function power(v) return (stats[v.id] or {}).power or v.donorPower end
+    local strongest=0
+    for _,v in ipairs(cards) do
+        strongest=math.max(strongest,power(v))
+        local slot=table.find(coreNames,v.name)
+        if slot then main[slot]=v else table.insert(bench,v) end
+    end
+    table.sort(bench,function(a,b)
+        if power(a)==power(b) then return a.id<b.id end
+        return power(a)>power(b)
+    end)
+    for _,v in ipairs(supports) do gear[v.name]=v end
+    local lineup,equipped,used,missing={},{},{},{}
+    for i,slot in ipairs(slots) do
+        lineup[i]=main[slot]
+        if not lineup[i] then table.insert(missing,i) end
+        local item=gear[coreGear[if cap<=3 and slot==1 then 2 else slot]]
+        if item then equipped[i]=item; used[item.id]=true end
+    end
+    -- Reserve the pictured pairs before filling any holes in the weekly pool.
+    for i=1,cap do
+        if equipped[i] then continue end
+        for _,item in ipairs(supports) do
+            if not used[item.id] then equipped[i]=item; used[item.id]=true; break end
+        end
+    end
+    -- The server accepts only a dense prefix. Move an otherwise unreachable
+    -- support forward if there are fewer supports than attackers.
+    local support={}
+    for i=1,math.min(cap,#supports) do
+        if not equipped[i] then
+            for j=cap,i+1,-1 do
+                if equipped[j] then equipped[i],equipped[j]=equipped[j],nil; break end
+            end
+        end
+        support[i]=equipped[i].id
+    end
+    local results=coreResults(history,s.floor)
+    local best,high=nil,-math.huge
+    local function consider(team)
+        local ids={}
+        for i=1,cap do ids[i]=team[i].id end
+        local key="Core/"..table.concat(ids,",").."/"..table.concat(support,",")
+        local r=results[key]
+        local score=1
+        if r then
+            score=(r.peak+r.sum/math.max(1,r.reports))/2
+            if r.count<r.limit then score+=2
+            else score-=0.08*r.count+0.01*r.last end
+        end
+        if score<=high then return end
+        high=score
+        local p={name="Core",key=key,attack=ids,support=support,targets={},lines={},tags=0,
+            relic="relic_evolution",omit="HP_REDUC"}
+        if r then p.comparison="Retry • Attempts on this wave: "..r.count end
+        for i,v in ipairs(team) do
+            p.tags+=math.sign(v.mult-1)
+            p.lines[i]=("%d. %s  +  %s"):format(i,v.name,if support[i] then equipped[i].name else "No support")
+        end
+        for _,slot in ipairs({3,1,2,4,5}) do
+            local i=table.find(slots,slot)
+            if i then
+                table.insert(p.targets,ids[i])
+                p.carry=p.carry or team[i].name
+            end
+        end
+        best=p
+    end
+    -- A reduced cap may leave another original attacker available as a fill.
+    for _,slot in ipairs({2,4,5,1}) do
+        if main[slot] and not table.find(slots,slot) and #missing>0 then
+            lineup[table.remove(missing,1)]=main[slot]
+        end
+    end
+    local function fill(team,index,v)
+        team[index]=v
+        -- Retreating openers cannot reliably pass Holy Sword to The Miracle.
+        if v.first and index~=1 and team[1] and not team[1].first then
+            team[1],team[index]=v,team[1]
+        end
+    end
+    local replacements={}
+    if #missing==0 then
+        consider(lineup)
+        for _,slot in ipairs({4,2}) do
+            local index=table.find(slots,slot)
+            if index then table.insert(replacements,index) end
+        end
+    else
+        for i=1,#missing-1 do fill(lineup,missing[i],bench[i]) end
+        replacements[1]=missing[#missing]
+    end
+    for i=math.max(1,#missing),math.min(#bench,math.max(4,#missing)) do
+        local v=bench[i]
+        if best and power(v)<math.max(0.9*power(bench[1]),0.85*strongest) then break end
+        for _,index in ipairs(replacements) do
+            local team=table.clone(lineup)
+            fill(team,index,v)
+            consider(team)
+        end
+    end
+    return best
+end
+
+function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort,coreOnly)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
+    if coreOnly then return corePlan(s,cards,supports,cap,history,match) end
     local mod=(s.modifier or {}).id
     local last=history[#history]
     local single=last and last.finish==s.floor and last.enemies==1
@@ -5348,10 +5487,10 @@ function P.battle(renderer,inspect)
     return if unknown then "unknown" else "free"
 end
 
-function P.adopt(s,defs,base,axis,history)
+function P.adopt(s,defs,base,axis,history,coreOnly)
     local deck=s.deck
     if not deck or not deck.attack or #deck.attack==0 then return end
-    local plan=P.select(s,defs,base,axis,history)
+    local plan=P.select(s,defs,base,axis,history,nil,false,false,false,coreOnly)
     local support=deck.support or {}
     local gear=s.loadout or {}
     if not plan or table.concat(plan.attack,",")~=table.concat(deck.attack,",")
@@ -5480,8 +5619,10 @@ return P
 -- One worker per script. No requests until explicitly enabled.
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
+    local core=tab:AddToggle("CCTournamentCore",{Title="Core team",Default=true,
+        Description="Start with The Last Vampire, Majin Warrior, The Miracle, Restructurer and Mother Shadow. Rotate one high-stat attacker after losses."})
     local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
-        Description="Keep Holy Sword before The Miracle. Rotate openers after losses, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
+        Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
         Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
@@ -5675,7 +5816,7 @@ return function(ctx)
         end
         if not memory.active then
             if not defs then defs,axis=ctx.cards() end
-            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent)
+            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent,core.Value)
             save()
             displayResults()
         end
@@ -5747,7 +5888,7 @@ return function(ctx)
             waveFloor,match=waveKey,if ok then info else nil
         end
         local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor,
-            preferMiracle.Value,shortRejected==s.floor)
+            preferMiracle.Value,shortRejected==s.floor,core.Value)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
         local delay=draft(s,p,rows)

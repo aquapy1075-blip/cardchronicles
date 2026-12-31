@@ -1,8 +1,10 @@
 -- One worker per script. No requests until explicitly enabled.
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
+    local core=tab:AddToggle("CCTournamentCore",{Title="Core team",Default=true,
+        Description="Start with The Last Vampire, Majin Warrior, The Miracle, Restructurer and Mother Shadow. Rotate one high-stat attacker after losses."})
     local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
-        Description="Keep Holy Sword before The Miracle. Rotate openers after losses, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
+        Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
         Description="Climb to top 2. Changes decks, stars and relics. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
@@ -196,7 +198,7 @@ return function(ctx)
         end
         if not memory.active then
             if not defs then defs,axis=ctx.cards() end
-            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent)
+            memory.active=P.adopt(s,defs,ctx.base,axis,memory.recent,core.Value)
             save()
             displayResults()
         end
@@ -268,7 +270,7 @@ return function(ctx)
             waveFloor,match=waveKey,if ok then info else nil
         end
         local p=P.select(s,defs,ctx.base,axis,memory.recent,match,gluttonyRejected==s.floor,
-            preferMiracle.Value,shortRejected==s.floor)
+            preferMiracle.Value,shortRejected==s.floor,core.Value)
         if not p then note("Not enough eligible attackers"); return 15 end
         showPlan(p)
         local delay=draft(s,p,rows)
