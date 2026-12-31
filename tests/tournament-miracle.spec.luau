@@ -139,3 +139,55 @@ assert(recent[#recent].outcome==nil)
 match=P.matchup(s,api,nil)
 assert(pick().name=="Miracle")
 print("PASS Tournament counter teams, locked-out cards, repeated losses and fallback")
+
+-- An earlier Disrupt attempt and a new Pushback plan can use identical gear.
+s.floor=360
+s.deaths={{f=361,t=1,w={924,31,72,364,80}}}
+api.RollWave=function()
+    local wave={}
+    for i,name in ipairs({"Shining One","Witch of Dreams","Titania","Noir","Ice Captain"}) do
+        table.insert(wave,{def={id=s.deaths[1].w[i],name=name,
+            abilityDesc=if i==5 then "Every other time this card is hit, freeze the current enemy." else ""},
+            damage=4600,maxHp=9200})
+    end
+    return wave
+end
+match=P.matchup(s,api)
+assert(match.punishHits and match.control and match.size==5)
+table.clear(recent)
+for i=1,2 do table.insert(recent,{name="Guard",attack="41,42,52,35,355",finish=360,gain=0}) end
+local seed=pick()
+assert(seed.name=="Pushback" and seed.attack[1]==1000000081 and seed.attack[4]==1000000319)
+assert(seed.support[1]==1000000923 and seed.relic=="relic_unyielding" and seed.omit=="DMG_LIFESTEAL")
+local function loss361(p,down,left)
+    mem.active=P.start(p,s)
+    mem.active.outcome={floor=361,total=5,down=down,hpLeft=left}
+    table.insert(s.deaths,{f=361,t=#recent+1,w=s.deaths[1].w})
+    assert(P.observe(mem,s)=="lost")
+end
+for _,left in ipairs({0.39,0.25,0.26}) do loss361(seed,3,left) end
+local variant=pick()
+assert(variant.attack[4]==355)
+for i=1,5 do
+    assert(variant.support[i]==seed.support[i])
+    if i~=4 then assert(variant.attack[i]==seed.attack[i]) end
+end
+loss361(variant,1,0.76)
+assert(pick().attack[4]==1000000330)
+recent[3].key="Disrupt/previous"
+recent[3].outcome={floor=361,total=5,down=4,hpLeft=0.074}
+for i=4,6 do
+    local p=pick()
+    assert(table.concat(p.attack,",")==table.concat(seed.attack,",") and p.comparison:find("Retry"))
+    loss361(p,3,0.28)
+end
+assert(pick().attack[4]~=1000000319)
+s.usedUp["1000000081"]=true
+assert(not table.find(pick().attack,1000000081))
+s.usedUp={}
+match.front="Other"
+assert(pick().name~="Pushback")
+fight.roster.p2[4].name="Noir"
+local snapshot=P.outcome(fight)
+assert(snapshot.survivors[1].name=="Noir" and snapshot.survivors[1].hp==0.5)
+print("PASS Tournament Pushback, lineup refinement, near-clear limits and survivors")

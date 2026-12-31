@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.51** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.52** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -20,7 +20,9 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 
 ### Auto Tournament
 
-**Recent attempts** reports enemies defeated and the percentage of total enemy HP left when the final battle snapshot matches the recorded loss. Missing snapshots are ignored. When stuck, the planner uses these results to score attackers. If a team defeated at least 60% of a wave of three or more enemies, it can retry the same loadout up to twice within the last 20 attempts. It checks that the cards and supports are still available.
+**Recent attempts** reports enemies defeated, total HP left and the names and HP percentages of surviving enemies when available. The planner ignores missing snapshots. After two stalled attempts it can retry a loadout that defeated at least 60% of a wave of three or more enemies. It checks availability and counts identical loadouts across build names in the last 20 attempts. The retry budget is three attempts including the original, or six if only one enemy survived with at most 12% of the entire wave's HP.
+
+**Pushback** targets five-enemy waves led by Shining One with Witch of Dreams or Ice Captain. It opens with Six Path to move Shining One to the back. After trying the same lineup, it compares average results and changes one attacker at a time while keeping support positions, stars and relic fixed. Very close retries take priority.
 
 After repeated losses against Demon Emperor or Celeb 17, if the opening damage exceeds every eligible attacker's estimated supported HP, the planner can try four **Reversal** teams. They prioritize dodge, surviving fatal hits and forcing enemies to attack each other. These trials can take priority over Vanguard.
 

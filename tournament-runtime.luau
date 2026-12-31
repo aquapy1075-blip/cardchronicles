@@ -43,6 +43,11 @@ return function(ctx)
             local o=last.outcome
             line..=("\nFloor %d • %d/%d enemies down • %.1f%% enemy HP left")
                 :format(o.floor,o.down,o.total,o.hpLeft*100)
+            local remaining={}
+            for _,v in ipairs(o.survivors or {}) do
+                table.insert(remaining,("%s %.1f%%"):format(v.name,v.hp*100))
+            end
+            if #remaining>0 then line..="\nSurvivors • "..table.concat(remaining," | ") end
         end
         learning:SetDesc(line..(if memory.volatile then "\nFile unavailable • session only" else ""))
     end

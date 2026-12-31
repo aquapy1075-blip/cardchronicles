@@ -46,7 +46,7 @@ function P.matchup(s,api,tags)
     if not last or last.f~=s.floor+1 or not last.w then return end
     local wave=api.RollWave(s.week,last.f,s.modifier)
     if not wave or #wave==0 or #wave~=#last.w then return end
-    local info={total=0,opening=wave[1].damage,names={},stats={},monsters={},villains={},front=wave[1].def and wave[1].def.name}
+    local info={total=0,size=#wave,opening=wave[1].damage,names={},stats={},monsters={},villains={},front=wave[1].def and wave[1].def.name}
     for i,v in ipairs(wave) do
         if not v.def or tonumber(v.def.id)~=tonumber(last.w[i]) then return end
         info.total+=v.damage+v.maxHp
@@ -57,7 +57,8 @@ function P.matchup(s,api,tags)
         end
         if text:find("stun",1,true) or text:find("freeze",1,true) then info.control=true end
         if text:find("overkill",1,true) then info.overkill=true end
-        if text:find("every time this card is hit",1,true) or text:find("whenever this card is hit",1,true) then
+        if text:find("every time this card is hit",1,true) or text:find("whenever this card is hit",1,true)
+            or text:find("every other time this card is hit",1,true) then
             info.punishHits=true
         end
     end
@@ -473,24 +474,106 @@ local function pairedPlan(cards,supports,match,loss,trials)
     end
 end
 
--- Give a near clear at most two more chances within the history window.
--- Reuse the exact supports, relic and stars only while still legal.
+-- Six Path pushes a defense-piercing opener to the back. Compare attempts
+-- with the same support order and gear, including earlier Disrupt runs.
+local function pushbackPlan(cards,supports,history,floor)
+    local byName,byId,gear={},{},{}
+    for _,v in ipairs(cards) do byName[v.name]=v.id; byId[v.id]=v end
+    for _,v in ipairs(supports) do gear[v.name]=v.id end
+    local names={"Witch of Envy","Calligraphy Brush","Turbo Granny","Ninja Mice","Cavalry Captain"}
+    local attached={}
+    for i,name in ipairs(names) do
+        if not gear[name] then return end
+        attached[i]=gear[name]
+    end
+    local lead=byName["Six Path"]
+    if not lead then return end
+    local supportKey=table.concat(attached,",")
+    local results={}
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=floor or h.gain~=0 then break end
+        if h.omit~="DMG_LIFESTEAL" or h.relic~="relic_unyielding" or not h.support
+            or table.concat(h.support,",")~=supportKey or tonumber(h.attack:match("^%d+"))~=lead then continue end
+        local r=results[h.attack] or {used=0,samples=0,score=0}
+        results[h.attack]=r
+        r.used+=1
+        local o=h.outcome
+        if o and o.floor==floor+1 and o.total==5 then
+            r.samples+=1
+            r.score+=0.55*o.down/5+0.45*(1-o.hpLeft)
+        end
+    end
+    local best,high=nil,0
+    for sequence,r in pairs(results) do
+        local score=(r.score+0.4)/(r.samples+1)
+        local ids={}
+        for str in sequence:gmatch("%d+") do
+            local id=tonumber(str)
+            if byId[id] and not table.find(ids,id) then table.insert(ids,id) end
+        end
+        if #ids==5 and (score>high or (score==high and sequence<best.sequence)) then
+            best,high={ids=ids,sequence=sequence,used=r.used},score
+        end
+    end
+    local function lineup(ids,description)
+        local p={name="Pushback",attack=ids,support=attached,targets=table.clone(ids),lines={},tags=0,
+            carry="Six Path",omit="DMG_LIFESTEAL",relic="relic_unyielding",comparison=description,
+            key="Pushback/"..table.concat(ids,",").."/"..supportKey}
+        for i,id in ipairs(ids) do
+            local v=byId[id]
+            p.tags+=math.sign(v.mult-1)
+            p.lines[i]=("%d. %s  +  %s"):format(i,v.name,names[i])
+        end
+        return p
+    end
+    local seed={lead,byName.Kazutrash,byName["Smoke Admiral"],byName["The Last Vampire"],byName.Restructurer}
+    for i=1,5 do if not seed[i] then return end end
+    if not best then return lineup(seed,"Move Shining One to the back") end
+    if high>=0.5 and best.used<3 then return lineup(best.ids,"Retry • best average against this wave") end
+    local parent=if high>=0.45 then best.ids else seed
+    -- Try a single heavy hit instead of several small hits against Witch of
+    -- Dreams and Ice Captain. Preserve the other four pairs for comparison.
+    local changes={{4,"Hunter Chairman"},{4,"Grim Reaper"},{2,"Nameless Monster"},{3,"Grim Reaper"},
+        {4,"The Last Vampire"},{2,"Kazutrash"},{3,"Smoke Admiral"},{3,"White Tiger"},
+        {5,"Hunter Chairman"},{5,"Restructurer"},{2,"White Tiger"},{4,"Nameless Monster"}}
+    for _,change in ipairs(changes) do
+        local slot,id=change[1],byName[change[2]]
+        if not id or table.find(parent,id) then continue end
+        local ids=table.clone(parent)
+        ids[slot]=id
+        if not results[table.concat(ids,",")] then
+            return lineup(ids,("Testing slot %d • %s"):format(slot,change[2]))
+        end
+    end
+end
+
+-- Compare the actual lineup across build labels, including after a reload.
+local function loadoutKey(h)
+    if h.attack and h.support and h.omit and h.relic then
+        return h.attack.."/"..table.concat(h.support,",").."/"..h.omit.."/"..h.relic
+    end
+    return h.key
+end
+-- Allow up to six attempts for a very close finish, otherwise three.
 local function retryBest(history,s,cards,supports,cap,skipGluttony)
-    local counts,best,high={},nil,0
+    local counts,best,high,close={},nil,0,false
     local available,gear={},{}
     for _,v in ipairs(cards) do available[v.id]=true end
     for _,v in ipairs(supports) do gear[v.id]=true end
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=s.floor or h.gain~=0 then break end
-        if h.key then counts[h.key]=(counts[h.key] or 0)+1 end
+        local key=loadoutKey(h)
+        if key then counts[key]=(counts[key] or 0)+1 end
     end
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=s.floor or h.gain~=0 then break end
-        if not h.key or counts[h.key]>=3 then continue end
         local o=h.outcome
         if not o or o.floor~=s.floor+1 or o.total<3 or o.down/o.total<0.6 then continue end
+        local near=o.down==o.total-1 and o.hpLeft<=0.12
+        if not h.key or counts[loadoutKey(h)]>=(if near then 6 else 3) then continue end
         if not h.support or not h.targets or not h.omit or not h.carry or not h.lines then continue end
         if h.relic~="relic_evolution" and h.relic~="relic_unyielding"
             and (skipGluttony or h.relic~="relic_gluttony") then continue end
@@ -501,15 +584,16 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
         if #ids~=cap or #h.support~=cap then continue end
         local ok=true
         for _,id in ipairs(h.support) do if not gear[id] then ok=false; break end end
-        local score=o.down/o.total+0.5*(1-o.hpLeft)
+        local score=o.down/o.total+0.5*(1-o.hpLeft)+(if near then 1 else 0)
         if ok and score>high then
+            close=near
             best={name=h.name,attack=ids,support=h.support,targets=h.targets,tags=h.tags or 0,lines=h.lines,
                 key=h.key,carry=h.carry,omit=h.omit,relic=h.relic,
                 comparison=("Retry • %d/%d down, %.1f%% enemy HP left"):format(o.down,o.total,o.hpLeft*100)}
             high=score
         end
     end
-    return best
+    return best,close
 end
 
 function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
@@ -525,7 +609,13 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
         and history[#history-1].finish==s.floor and history[#history-1].gain==0
     local counter=stalled and opp["Hero of Humanity"] and next(match.villains or {})
     if stalled and not s.deckLocked and match and s.loadoutEnabled then
-        local retry=retryBest(history,s,cards,supports,cap,skipGluttony)
+        local retry,close=retryBest(history,s,cards,supports,cap,skipGluttony)
+        if close then return retry end
+        if cap==5 and match.size==5 and match.front=="Shining One" and
+            (opp["Witch of Dreams"] or opp["Ice Captain"]) then
+            local p=pushbackPlan(cards,supports,history,s.floor)
+            if p then return p end
+        end
         if retry then return retry end
     end
     local lethal=stalled and match and loss.count>=5 and cap==5 and not s.deckLocked
@@ -614,15 +704,22 @@ function P.outcome(state)
     local enemies=state.roster and state.roster.p2
     local floor=tonumber(state.floor)
     if state.fightType~="tournament" or not floor or not enemies or #enemies==0 then return end
-    local left,max,down=0,0,0
+    local left,max,down,survivors=0,0,0,{}
     for _,v in ipairs(enemies) do
         local hp,maximum=tonumber(v.currentHp),tonumber(v.maxHp)
         if not hp or not maximum or maximum<=0 then return end
         max+=maximum
-        if v.isDead or hp<=0 then down+=1 else left+=math.min(hp,maximum) end
+        if v.isDead or hp<=0 then
+            down+=1
+        else
+            left+=math.min(hp,maximum)
+            if type(v.name)=="string" then
+                table.insert(survivors,{name=v.name,hp=math.min(1,hp/maximum)})
+            end
+        end
     end
     if down==#enemies then return end
-    return {floor=floor,total=#enemies,down=down,hpLeft=left/max}
+    return {floor=floor,total=#enemies,down=down,hpLeft=left/max,survivors=survivors}
 end
 
 function P.observe(memory,s)
