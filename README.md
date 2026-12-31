@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.56** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.57** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -30,11 +30,15 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 | 4 | Restructurer | Cavalry Captain |
 | 5 | Mother Shadow | Death Surgeon |
 
-Core uses Evolution and maxes every constellation path except damage reduction. The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. When changing the full team it replaces either Restructurer or Majin Warrior. A retreating substitute opens and moves The Last Vampire into the vacated slot. Supports stay in their original slots.
+Core uses Evolution and maxes every constellation path except damage reduction. The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. With the full team available, the planner can reorder attackers or replace either Restructurer or Majin Warrior. Supports stay in their original slots.
+
+Auto Tournament excludes **Smoke Admiral** and **Kazutrash (Kazuma)** from new teams and saved retries. A locked team finishes with its existing cards.
 
 **Constellation** prioritizes Dodge and Damage at level 5 for every automatic team, including retries saved in older versions. If the server rejects Dodge before the main paths are complete, the planner fills Damage and HP first. Draft upgrade priorities are unchanged.
 
-After a confirmed loss against Terrible Tornado, Zenin Woman, Gunmaster, The Phoenix and Number 8, Core tries Six Path in the first slot to push Tornado to the back. It can also open with Smoke Admiral for dodge against five enemies. Both variants keep four core attackers and the original support order. Close retries still take priority.
+After a confirmed loss against Terrible Tornado, Zenin Woman, Gunmaster, The Phoenix and Number 8, Core tries two Six Path lineups to push Tornado to the back. The next option is Hamon Practitioners, The Last Vampire, The Miracle, Restructurer and Mother Shadow. All three keep the original support order. Close retries still take priority.
+
+On other confirmed five-enemy rematches, Core checks enemy abilities and the first surviving enemy in the last report. It tries Six Path against opening control unless Deer Girl is second, multi-hit attacks against dodge or shields, and single hits against enemies that react to repeated hits. Hamon can open against overkill. The loadout panel shows the reason for a counter pick.
 
 The planner ranks substitutes by estimated attack and HP with weekly modifiers and traits. It considers up to four substitutes. Each must have at least 90% of the best substitute's power and at least 85% of the strongest eligible attacker's power. If the weekly pool lacks a core card, the planner fills the gap with the strongest available option. Smaller teams prioritize The Miracle with Witch of Envy and a Holy Sword donor when available.
 
@@ -50,11 +54,11 @@ The planner accounts for Abyss Sovereign and Solid Frame HP bonuses. A matching 
 
 **Pushback** targets five-enemy waves led by Shining One with Witch of Dreams or Ice Captain. It opens with Six Path to move Shining One to the back. After trying the same lineup, it compares average results and changes one attacker at a time while keeping support positions, stars and relic fixed. Very close retries take priority.
 
-After repeated losses against Demon Emperor or Celeb 17, if the opening damage exceeds every eligible attacker's estimated supported HP, the planner can try four **Reversal** teams. They prioritize dodge, surviving fatal hits and forcing enemies to attack each other. These trials can take priority over Vanguard.
+After repeated losses against Demon Emperor or Celeb 17, if the opening damage exceeds every eligible attacker's estimated supported HP, the planner can try four **Reversal** teams. They prioritize shields, surviving fatal hits and forcing enemies to attack each other. These trials can take priority over Vanguard.
 
 Against **Hero of Humanity**, the planner lowers the priority of Villains. After two consecutive attempts with no progress against a Demon Emperor opener backed by Hero of Humanity, it tries up to three **Vanguard** lineups without Villains. It skips incomplete teams and attacker groups already tried on that floor in the last 20 results. This takes priority over Prefer The Miracle. After two stalled Miracle attempts against Hero of Humanity, the planner can switch to regular builds even with that preference enabled.
 
-**Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer, Majin Warrior and Smoke Admiral in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. Chimera Puppeteer is limited to this formation's first slot. Alchemy Circle is also allowed on Mother Shadow in Relay's fifth slot against Deer Girl.
+**Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer and Majin Warrior in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. Chimera Puppeteer is limited to this formation's first slot. Alchemy Circle is also allowed on Mother Shadow in Relay's fifth slot against Deer Girl.
 
 Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can reset and reassign the tournament's 25 stars, equip a tournament relic, enter runs and spend available draft rerolls on weak offers. Existing draft picks are preserved. Turning it off stops further actions and leaves the current run and loadout in place.
 

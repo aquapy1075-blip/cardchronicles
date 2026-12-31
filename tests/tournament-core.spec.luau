@@ -44,17 +44,22 @@ end
 local alt=choose()
 assert(table.concat(alt.attack,",")=="6,2,3,1,5")
 s.draft.traits["7"]="divine_blessing"
-assert(choose().attack[4]==7)
+s.draft.traits["9"]="abyss_sovereign"
+assert(choose().key==alt.key)
+s.draft.traits["8"]="divine_blessing"
+assert(choose().attack[4]==8)
+s.draft.traits["8"]=nil
 match.stats={}
 for i=1,12 do match.stats[i]={power=if i==8 then 5000 else 4500} end
 assert(choose().attack[4]==8)
 match.stats=nil
 s.draft.traits["7"]=nil
+s.draft.traits["9"]=nil
 for i=1,32 do
     local p=choose()
     local kept=0
     for slot,id in ipairs(p.attack) do
-        assert(id<=9 and table.find(p.attack,id)==slot)
+        assert(id~=7 and id~=9 and id<=10 and table.find(p.attack,id)==slot)
         if id<=5 then kept+=1 end
     end
     assert(kept>=4 and p.attack[3]==3 and p.attack[5]==5 and table.find(p.attack,1))
@@ -82,14 +87,53 @@ assert(table.concat(push.support,",")==table.concat(first.support,",") and push.
 table.insert(h,{name="Core",finish=368,gain=0,key=push.key,outcome={floor=369,down=4,total=5,hpLeft=0.09}})
 assert(choose().key==push.key)
 h[1].outcome.down=1
-assert(table.concat(choose().attack,",")=="8,2,3,1,5")
+local second=choose()
+assert(table.concat(second.attack,",")=="8,2,3,1,5")
+table.insert(h,{name="Core",finish=368,gain=0,key=second.key})
+assert(table.concat(choose().attack,",")=="6,1,3,4,5")
+assert(table.concat(choose().support,",")==table.concat(first.support,","))
 s.usedUp[8]=true
-assert(table.concat(choose().attack,",")=="7,1,3,4,5")
-s.usedUp[7]=true
+assert(table.concat(choose().attack,",")=="6,1,3,4,5")
+s.usedUp[6]=true
 assert(choose().key==first.key)
 s.usedUp={}
 match.third="Another enemy"
 assert(choose().key==first.key)
+local wave={}
+local ids={201,202,203,204,205}
+for i,id in ipairs(ids) do
+    wave[i]={def={id=id,name="Enemy "..i},damage=3000,maxHp=6000}
+end
+s.deaths={{f=369,w=ids}}
+local api={RollWave=function() return wave end,FinalCardStats=function(a,b) return a,b end}
+local function rematch(text)
+    wave[1].def.abilityDesc=text
+    match=P.matchup(s,api)
+end
+h={}
+rematch("On entry, stun the current enemy for 1 turn.")
+assert(choose().attack[1]==8)
+wave[2].def.name="Deer Girl"
+rematch("On entry, freeze the enemy.")
+assert(choose().attack[1]~=8)
+wave[2].def.name="Enemy 2"
+rematch("Gain a 30% dodge chance.")
+assert(table.concat(choose().attack,",")=="1,4,3,2,5")
+wave[4].def.abilityDesc="Whenever this card is hit, counterattack."
+rematch("Gain a 30% dodge chance.")
+h={{finish=368,gain=0,outcome={floor=369,survivors={{name="Enemy 4"}}}}}
+-- Without weekly modifiers, the 950-stat bench leader puts Grim Reaper below the cutoff.
+assert(table.concat(choose().attack,",")=="4,1,3,2,5")
+api.FinalCardStats=function(a,b,id) return a*axis(id),b*axis(id) end
+rematch("Gain a 30% dodge chance.")
+assert(table.concat(choose().attack,",")=="10,4,3,1,5")
+h[1].outcome.survivors[1].name="Enemy 1"
+assert(table.concat(choose().attack,",")=="1,4,3,2,5")
+wave[4].def.abilityDesc=nil
+rematch("Deal overkill damage.")
+assert(table.concat(choose().attack,",")=="6,1,3,4,5")
+ids[1]=999
+assert(not P.matchup(s,api))
 match=nil
 assert(choose().key==first.key)
 for i=1,4 do

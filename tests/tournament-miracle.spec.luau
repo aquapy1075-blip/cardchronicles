@@ -35,10 +35,10 @@ local function check(p,opener,slots)
     assert(p.relic=="relic_evolution" or p.relic=="relic_unyielding")
 end
 local history={}
-for i,opener in ipairs({1000000095,1000000099,1000000081,1000000083,1000000082,1000000046,1000000095}) do
+for i,opener in ipairs({1000000095,1000000099,1000000081,1000000083,1000000082,1000000095}) do
     local p=plan(history)
-    check(p,opener,if i==7 then 4 else 5)
-    if i==7 then assert(plan(history,true).name~="Miracle") end
+    check(p,opener,if i==6 then 4 else 5)
+    if i==6 then assert(plan(history,true).name~="Miracle") end
     table.insert(history,{name=p.name,key=p.key,attack=table.concat(p.attack,","),gain=0,finish=318,relic=p.relic})
 end
 assert(plan(history).name~="Miracle")
@@ -50,7 +50,7 @@ s.attackerCap=5
 s.draft.traits={}
 assert(plan({}).attack[2]==1000000082)
 s.usedUp["1000000082"]=true
-assert(plan({}).attack[2]==1000000046)
+assert(plan({}).attack[2]==1000000081)
 s.usedUp["1000000032"]=true
 assert(plan({}).name~="Miracle")
 s.usedUp={}
@@ -96,6 +96,7 @@ assert(pick().attack[1]==52)
 s.usedUp={}
 for _,opener in ipairs({355,52,1000000117}) do
     local p=pick()
+    assert(not table.find(p.attack,35) and not table.find(p.attack,1000000046))
     assert(p.name=="Vanguard" and p.attack[1]==opener and #p.attack==5 and #p.support==5)
     assert(p.support[table.find(p.attack,p.targets[1])]==1000000923)
     for i,id in ipairs(p.attack) do
@@ -106,7 +107,7 @@ end
 assert(pick().name~="Vanguard" and pick().name~="Miracle")
 local reversal=pick()
 assert(reversal.name=="Reversal" and reversal.omit=="DMG_LIFESTEAL" and reversal.relic=="relic_evolution")
-assert(reversal.attack[1]==1000000046 and reversal.attack[2]==1000000321)
+assert(reversal.attack[1]==41 and reversal.attack[2]==1000000321)
 local fight={floor=339,fightType="tournament",roster={p2={
     {currentHp=0,maxHp=100},{currentHp=10,isDead=true,maxHp=100},{currentHp=0,maxHp=100},
     {currentHp=50,maxHp=100},{currentHp=100,maxHp=100},
@@ -125,7 +126,7 @@ end
 defeat(reversal,result)
 assert(recent[#recent].outcome==result)
 assert(pick().key==reversal.key and pick().comparison:find("Retry"))
-s.usedUp["1000000046"]=true
+s.usedUp["41"]=true
 assert(pick().key~=reversal.key)
 s.usedUp={}
 defeat(pick(),result)
@@ -282,8 +283,8 @@ enemyIds={67,66,77,134,364}
 s.deaths={{f=366,t=90,w=enemyIds}}
 match=P.matchup(s,api,{HasTag=function(id,tag)return id==364 and tag=="monster" end})
 assert(match.enemies.Noir.monster and match.enemies.Noir.position==5)
-local guard={name="Guard",attack={1000000319,41,1000000099,1000000046,1000000095},
-    targets={1000000319,41,1000000099,1000000046,1000000095},carry="The Last Vampire",
+local guard={name="Guard",attack={1000000319,41,1000000099,42,1000000095},
+    targets={1000000319,41,1000000099,42,1000000095},carry="The Last Vampire",
     support={1000000923,1000000021,1000000025,1000000910,1000000062},lines={},tags=3,
     key="Guard/test",omit="DMG_CRIT",relic="relic_unyielding"}
 local function lose366(p,close)
@@ -294,6 +295,18 @@ local function lose366(p,close)
     table.insert(s.deaths,{f=366,t=91+#recent,w=enemyIds})
     assert(P.observe(mem,s)=="lost")
 end
+-- A close result from before the exclusions must never reintroduce either card.
+for _,id in ipairs({1000000046,35}) do
+    local old=table.clone(guard)
+    old.attack=table.clone(guard.attack)
+    old.attack[4]=id
+    old.targets=table.clone(old.attack)
+    old.key="Guard/old/"..id
+    for _=1,3 do lose366(old,true) end
+    local p=pick()
+    assert(not table.find(p.attack,id) and not table.find(p.targets,id) and p.key~=old.key)
+    table.clear(recent)
+end
 lose366(guard,true)
 for i=2,6 do
     lose366(guard,false)
@@ -302,7 +315,7 @@ end
 local adapted=pick()
 assert(adapted.name=="Adapt" and adapted.comparison:find("Noir survived 6/6",1,true))
 assert(adapted.attack[4]==1000000321 and adapted.targets[4]==1000000321)
-assert(guard.attack[4]==1000000046 and guard.targets[4]==1000000046)
+assert(guard.attack[4]==42 and guard.targets[4]==42)
 for i=1,5 do
     assert(adapted.support[i]==guard.support[i])
     if i~=4 then assert(adapted.attack[i]==guard.attack[i]) end

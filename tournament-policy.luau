@@ -4,23 +4,23 @@ P.targetRank=2
 local rating = {
     ["Hamon Practitioners"]=325, ["The Last Vampire"]=348, ["Grim Reaper"]=315,
     ["The Miracle"]=275, ["Star Of Ruin"]=327, ["Star Swordsmasters"]=279,
-    ["Restructurer"]=307, ["Smoke Admiral"]=267, ["Mother Shadow"]=326,
+    ["Restructurer"]=307, ["Mother Shadow"]=326,
     ["Hunter Chairman"]=285, ["Red Judas"]=263, ["White Tiger"]=272,
     ["Sword Saint"]=246, ["The Balance"]=254, ["Majin Warrior"]=287,
-    ["Ogre Princess"]=255, ["Nameless Monster"]=285, ["Kazutrash"]=252,
+    ["Ogre Princess"]=255, ["Nameless Monster"]=285,
     ["Aeon Robot"]=255, ["Human Typhoon"]=237, ["Six Path"]=234,
     ["Witch of Envy"]=370, ["Turbo Granny"]=311, ["Calligraphy Brush"]=300,
     ["Cavalry Captain"]=272, ["Scales of Balance"]=239, ["Sage's inheritance"]=0,
 }
 local builds = {
     {name="Sustain", omit="HP_REDUC", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
-    {name="Guard", omit="DMG_CRIT", boost={["Mother Shadow"]=85,["White Tiger"]=65,["Smoke Admiral"]=68}},
+    {name="Guard", omit="DMG_CRIT", boost={["Mother Shadow"]=85,["White Tiger"]=65}},
     {name="Burst", omit="DMG_LIFESTEAL", boost={["Hunter Chairman"]=72,["Grim Reaper"]=50,["Aeon Robot"]=68}},
     {name="Attrition", omit="DMG_CRIT", boost={["Restructurer"]=62,["The Miracle"]=76,["Nameless Monster"]=55}},
     {name="Pressure", omit="HP_REDUC", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
     {name="Control", omit="DMG_LIFESTEAL", boost={["Nameless Monster"]=88,["The Balance"]=98,["Mother Shadow"]=81,["Restructurer"]=73}},
     {name="Counter", omit="DMG_LIFESTEAL", boost={["White Tiger"]=90,["Restructurer"]=80,["Grim Reaper"]=56,["Hunter Chairman"]=85}},
-    {name="Disrupt", omit="DMG_LIFESTEAL", boost={["Six Path"]=104,["Kazutrash"]=87,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
+    {name="Disrupt", omit="DMG_LIFESTEAL", boost={["Six Path"]=104,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
 }
 local branches = {"HP_DODGE","DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT"}
 local function preferredOmit(omit)
@@ -73,13 +73,18 @@ function P.matchup(s,api,tags)
             villain=tags and tags.HasTag(v.def.id,"villain"),position=i}
         if i==2 then info.second=v.def.name elseif i==3 then info.third=v.def.name end
         local text=string.lower(v.def.abilityDesc or "")
-        if text:find("dodge",1,true) or text:find("negate incoming",1,true) then
+        local enemy=info.enemies[v.def.name]
+        if text:find("dodge",1,true) or text:find("negate incoming",1,true) or text:find("negate the first",1,true) then
+            enemy.avoidance=true
             info.avoidance=(info.avoidance or 0)+1
         end
         if text:find("stun",1,true) or text:find("freeze",1,true) then info.control=true end
+        if text:find("on entry",1,true) and (text:find("stun the",1,true) or text:find("freeze the",1,true)
+            or text:find("time stop the",1,true)) then enemy.entryControl=true end
         if text:find("overkill",1,true) then info.overkill=true end
         if text:find("every time this card is hit",1,true) or text:find("whenever this card is hit",1,true)
-            or text:find("every other time this card is hit",1,true) then
+            or text:find("every other time this card is hit",1,true) or text:find("each time this card is hit",1,true) then
+            enemy.punishHits=true
             info.punishHits=true
         end
     end
@@ -106,6 +111,10 @@ function P.matchup(s,api,tags)
     info.support=1.1+(totals.attunedPct or 0)/100
     return info
 end
+-- Exclude only our automatic picks. Enemy waves and locked decks remain intact.
+local function excludedAttacker(id,name)
+    return id==1000000046 or id==1000000035 or name=="Smoke Admiral" or name=="Kazutrash" or name=="Kazuma"
+end
 local function pool(s,defs,base,axis)
     local attacks,supports,seen={},{},{}
     local mod=(s.modifier or {}).id
@@ -114,7 +123,7 @@ local function pool(s,defs,base,axis)
         if not id or seen[id] or (s.usedUp or {})[tostring(id)] or (s.usedUp or {})[id] then return end
         seen[id]=true
         local d=defs[id]
-        if not d then return end
+        if not d or (not sup and excludedAttacker(id,d.name)) then return end
         local score=base.score(card,defs,{})
         if score<=0 then return end
         local name=d.name
@@ -135,7 +144,7 @@ local function pool(s,defs,base,axis)
         local bonus=0
         if mod=="boss_rush" then
             if name=="Grim Reaper" or name=="The Last Vampire" then bonus+=52 end
-            if name=="Red Judas" or name=="Smoke Admiral" or name=="Six Path" then bonus-=75 end
+            if name=="Red Judas" or name=="Six Path" then bonus-=75 end
         elseif mod=="frozen_tundra" or mod=="raging_inferno" then
             if text:find("immune to status",1,true) then bonus+=40 end
         end
@@ -311,7 +320,7 @@ local function counterScore(v,match)
     -- in small pools, but avoid stacking them against this wave.
     if (match.villains or {})[v.id] then v.score-=105 end
     if match.front=="Demon Emperor" then
-        if name=="Hero of Humanity" or name=="Kazutrash" then v.score+=85 end
+        if name=="Hero of Humanity" then v.score+=85 end
         if name=="Hunter Chairman" or name=="Restructurer" then v.score+=45 end
     end
 end
@@ -392,7 +401,7 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
         return defs[id] and not used[id] and not used[tostring(id)]
     end
     for _,v in ipairs(s.pool or {}) do
-        if eligible(v.id) then attack[defs[v.id].name]=v.id end
+        if eligible(v.id) and not excludedAttacker(tonumber(v.id),defs[v.id].name) then attack[defs[v.id].name]=v.id end
     end
     for _,id in ipairs(s.supports or {}) do
         if eligible(id) then support[defs[id].name]=id end
@@ -401,7 +410,7 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
     local circle,sword,witch,brush,captain=support["Alchemy Circle"],support["Holy Sword"],
         support["Witch of Envy"],support["Calligraphy Brush"],support["Cavalry Captain"]
     if not (miracle and monster and circle and sword and witch and brush) then return end
-    local openers={"Mother Shadow","Restructurer","Six Path","Chimera Puppeteer","Majin Warrior","Smoke Admiral"}
+    local openers={"Mother Shadow","Restructurer","Six Path","Chimera Puppeteer","Majin Warrior"}
     local tried={}
     for i=#history,1,-1 do
         local h=history[i]
@@ -448,23 +457,23 @@ end
 -- opening bursts and keep a multi-hit attacker for late damage negation.
 -- Only use complete, eligible pairs. No substitutions into a partial team.
 local emperorTrials={
-    {{"Hunter Chairman","Witch of Envy"},{"Kazutrash","Holy Sword"},{"Restructurer","Cavalry Captain"},
+    {{"Hunter Chairman","Witch of Envy"},{"White Tiger","Holy Sword"},{"Restructurer","Cavalry Captain"},
         {"Human Typhoon","Calligraphy Brush"},{"Mother Shadow","Turbo Granny"}},
     {{"Hero of Humanity","Witch of Envy"},{"White Tiger","Holy Sword"},{"Restructurer","Cavalry Captain"},
-        {"Kazutrash","Calligraphy Brush"},{"Human Typhoon","Turbo Granny"}},
+        {"Six Path","Calligraphy Brush"},{"Human Typhoon","Turbo Granny"}},
     {{"Hamon Practitioners","Turbo Granny"},{"Hunter Chairman","Holy Sword"},{"Hero of Humanity","Witch of Envy"},
         {"White Tiger","Calligraphy Brush"},{"Human Typhoon","Cavalry Captain"}},
 }
--- When raw HP cannot absorb a hit, try dodge, forced enemy attacks and
+-- When raw HP cannot absorb a hit, try shields, forced enemy attacks and
 -- fatal-hit effects. Brush protects the controller even if its damage falls.
 local reversalTrials={
-    {{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},{"Restructurer","Cavalry Captain"},
+    {{"White Tiger","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},{"Restructurer","Cavalry Captain"},
         {"Grim Reaper","Turbo Granny"},{"The Last Vampire","Ninja Mice"}},
     {{"Six Path","Holy Sword"},{"Nameless Monster","Witch of Envy"},{"White Tiger","Calligraphy Brush"},
         {"Restructurer","Cavalry Captain"},{"The Last Vampire","Turbo Granny"}},
-    {{"Hamon Practitioners","Turbo Granny"},{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+    {{"Hamon Practitioners","Turbo Granny"},{"Mother Shadow","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
         {"Hunter Chairman","Cavalry Captain"},{"Grim Reaper","Ninja Mice"}},
-    {{"Smoke Admiral","Holy Sword"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+    {{"Majin Warrior","Holy Sword"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
         {"Restructurer","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
 }
 -- Keep the player's Holy Sword -> Miracle pairing. Pushing Soul Warrior
@@ -588,7 +597,7 @@ local function pushbackPlan(cards,supports,history,floor)
         end
         return p
     end
-    local seed={lead,byName.Kazutrash,byName["Smoke Admiral"],byName["The Last Vampire"],byName.Restructurer}
+    local seed={lead,byName["The Miracle"],byName["White Tiger"],byName["The Last Vampire"],byName.Restructurer}
     for i=1,5 do if not seed[i] then return end end
     if not best then return lineup(seed,"Move Shining One to the back") end
     if high>=0.5 and best.used<3 then return lineup(best.ids,"Retry • best average against this wave") end
@@ -596,7 +605,7 @@ local function pushbackPlan(cards,supports,history,floor)
     -- Try a single heavy hit instead of several small hits against Witch of
     -- Dreams and Ice Captain. Preserve the other four pairs for comparison.
     local changes={{4,"Hunter Chairman"},{4,"Grim Reaper"},{2,"Nameless Monster"},{3,"Grim Reaper"},
-        {4,"The Last Vampire"},{2,"Kazutrash"},{3,"Smoke Admiral"},{3,"White Tiger"},
+        {4,"The Last Vampire"},{2,"The Miracle"},{3,"Majin Warrior"},{3,"White Tiger"},
         {5,"Hunter Chairman"},{5,"Restructurer"},{2,"White Tiger"},{4,"Nameless Monster"}}
     for _,change in ipairs(changes) do
         local slot,id=change[1],byName[change[2]]
@@ -692,14 +701,13 @@ local function refineFinish(history,floor,match,cards,supports,loss)
             if seen[key] then continue end
             local score=v.score+slot*15
             if old.name=="Restructurer" or old.name=="The Last Vampire" then score-=75 end
-            if old.name=="Smoke Admiral" then score+=50 end
             if v.name=="Nameless Monster" and target=="Noir" then
                 score+=if gear[h.support[slot]]=="Calligraphy Brush" then 200 else 115
             elseif v.name=="Hunter Chairman" and enemy.monster then score+=115
             elseif v.name=="Hero of Humanity" and enemy.villain then score+=140
             elseif v.name=="Majin Warrior" and slot>=4 and not match.punishHits then score+=80
             elseif v.name=="The Last Vampire" and not match.punishHits then score+=45 end
-            if v.name=="Six Path" or v.name=="Smoke Admiral" then score-=95 end
+            if v.name=="Six Path" then score-=95 end
             local evidence=loss.results[v.id]
             if evidence then score+=70*(evidence.sum-0.5*evidence.n)/(evidence.n+2) end
             if score>top or (score==top and v.id<chosen.id) then
@@ -791,6 +799,48 @@ local function coreResults(history,floor)
         end
     end
     return results
+end
+
+-- Only counter a verified rematch. Keep the original support slots and let
+-- the normal history scores decide when a close result deserves a retry.
+local function coreCounters(match,last,floor,main,bench,highStat,consider)
+    local names,enemies=match.names or {},match.enemies or {}
+    local front=enemies[match.front] or {}
+    local threat=front
+    local o=last and last.finish==floor and last.outcome
+    if o and o.floor==floor+1 and o.survivors and o.survivors[1] then
+        threat=enemies[o.survivors[1].name] or front
+    end
+    local available={}
+    for i,v in ipairs(bench) do
+        if i>4 or not highStat(v) then break end
+        available[v.name]=v
+    end
+    local dio,majin,miracle,restructurer,mother=table.unpack(main)
+    local hamon,six=available["Hamon Practitioners"],available["Six Path"]
+    local tornado=match.front=="Terrible Tornado" and match.second=="Zenin Woman"
+        and match.third=="Gunmaster" and names["The Phoenix"] and names["Number 8"]
+    local push=tornado or front.entryControl or match.front=="Shining One"
+    if push and six and match.second~="Deer Girl" then
+        local reason="Push "..match.front.." to the back"
+        consider({six,dio,miracle,restructurer,mother},reason)
+        consider({six,majin,miracle,dio,mother},reason)
+    end
+    if threat.punishHits or (match.punishHits and not threat.avoidance) then
+        local heavy=available["Grim Reaper"] or available["Sword Saint"]
+        if heavy then
+            consider({heavy,restructurer,miracle,dio,mother},"Delay multi-hit attacks against hit reactions")
+            consider({restructurer,heavy,miracle,dio,mother},"Use a single-hit Holy Sword donor")
+        else
+            consider({restructurer,dio,miracle,majin,mother},"Delay multi-hit attacks against hit reactions")
+        end
+    elseif threat.avoidance or (match.avoidance or 0)>0 then
+        consider({dio,restructurer,miracle,majin,mother},"Multi-hit attacks against dodge and shields")
+        consider({restructurer,dio,miracle,majin,mother},"Save multi-hit attacks for later slots")
+    end
+    if hamon and (push or match.overkill or names["Hero of Humanity"]) then
+        consider({hamon,dio,miracle,restructurer,mother},"Hamon opens before The Last Vampire")
+    end
 end
 
 local function corePlan(s,cards,supports,cap,history,match)
@@ -885,23 +935,8 @@ local function corePlan(s,cards,supports,cap,history,match)
         return power(v)>=math.max(0.9*power(bench[1]),0.85*strongest)
     end
     if #missing==0 then
-        -- Only a confirmed defeat against this lineup triggers a new opener.
-        -- Keep Holy Sword on the boosted Vampire and Witch on The Miracle.
-        local enemies=match and match.names or {}
-        if cap==5 and match and match.size==5 and match.front=="Terrible Tornado"
-            and match.second=="Zenin Woman" and match.third=="Gunmaster"
-            and enemies["The Phoenix"] and enemies["Number 8"] then
-            for _,name in ipairs({"Six Path","Smoke Admiral"}) do
-                for i,v in ipairs(bench) do
-                    if i>4 or not highStat(v) then break end
-                    if v.name~=name then continue end
-                    local reason=if name=="Six Path" then "Push Terrible Tornado to the back"
-                        else "Open with dodge against five enemies"
-                    consider({v,main[1],main[3],main[4],main[5]},reason)
-                    consider({v,main[2],main[3],main[1],main[5]},reason)
-                    break
-                end
-            end
+        if cap==5 and match and match.size==5 then
+            coreCounters(match,history[#history],s.floor,main,bench,highStat,consider)
         end
         consider(lineup)
         for _,slot in ipairs({4,2}) do
@@ -1003,7 +1038,7 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             end
             if lethal then
                 if v.name=="Nameless Monster" then v.score+=125 end
-                if v.name=="Smoke Admiral" or v.name=="Grim Reaper" then v.score+=60 end
+                if v.name=="Grim Reaper" then v.score+=60 end
             end
             -- Repeated one-shot losses favor control, hit negation and fatal-hit
             -- survival. Rotate the actual core, not only the order or build name.
@@ -1017,7 +1052,7 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             if opp["Fairy Tactician"] and (v.name=="Mother Shadow" or v.name=="White Tiger") then v.score+=42 end
             if single and mod~="boss_rush" then
                 if v.name=="Grim Reaper" or v.name=="The Last Vampire" then v.score+=50 end
-                if v.name=="Red Judas" or v.name=="Six Path" or v.name=="Smoke Admiral" then v.score-=70 end
+                if v.name=="Red Judas" or v.name=="Six Path" then v.score-=70 end
             end
             table.insert(attacks,v)
         end
