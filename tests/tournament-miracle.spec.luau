@@ -58,3 +58,52 @@ local regular=P.select(s,defs,base,axis,{})
 assert(not table.find(regular.attack,1000000083) and not table.find(regular.support,1000000060))
 assert(base.score({id=1000000083},defs,{})<0 and base.score({id=1000000060},defs,{})<0)
 print("PASS Tournament Miracle: pair order, strongest eligible donor, stuck variants, short deck, reset and exclusions")
+
+-- Weekly pool facing a Demon Emperor opener and Hero of Humanity.
+for _,v in ipairs({{35,"Kazutrash"},{41,"White Tiger"},{42,"Human Typhoon"},{52,"Hero of Humanity"},{355,"Hunter Chairman"}}) do
+    defs[v[1]]={name=v[2],type="Attack"}
+    table.insert(s.pool,{id=v[1],atk=720,hp=1440})
+end
+s.floor=338
+s.deaths={{f=339,w={65,39,52,45,15}}}
+local api={
+    RollWave=function()
+        local wave={}
+        for i,name in ipairs({"Demon Emperor","Celeb 17","Hero of Humanity","Raijin","Royal Knight"}) do
+            table.insert(wave,{def={id=s.deaths[1].w[i],name=name},damage=4300,maxHp=8600})
+        end
+        return wave
+    end,
+    FinalCardStats=function(atk,hp)return atk,hp end,
+}
+local villains={[1000000302]=true,[1000000321]=true,[1000000319]=true,[1000000330]=true,[1000000082]=true}
+local match=P.matchup(s,api,{HasTag=function(id,tag)return tag=="villain" and villains[id] end})
+assert(match.villains[1000000302] and not match.villains[52])
+local recent={}
+local function pick()
+    return P.select(s,defs,base,axis,recent,match,false,true)
+end
+local function lose(p)
+    table.insert(recent,{name=p.name,key=p.key,attack=table.concat(p.attack,","),gain=0,finish=338,relic=p.relic})
+end
+for i=1,2 do
+    local p=pick()
+    assert(p.name=="Miracle")
+    lose(p)
+end
+s.usedUp["355"]=true
+assert(pick().attack[1]==52)
+s.usedUp={}
+for _,opener in ipairs({355,52,1000000117}) do
+    local p=pick()
+    assert(p.name=="Vanguard" and p.attack[1]==opener and #p.attack==5 and #p.support==5)
+    assert(p.support[table.find(p.attack,p.targets[1])]==1000000923)
+    for i,id in ipairs(p.attack) do
+        assert(not villains[id] and table.find(p.attack,id)==i and table.find(p.support,p.support[i])==i)
+    end
+    lose(p)
+end
+assert(pick().name~="Vanguard" and pick().name~="Miracle")
+match=P.matchup(s,api,nil)
+assert(pick().name=="Miracle")
+print("PASS Tournament counter teams, locked-out cards, repeated losses and fallback")

@@ -46,7 +46,7 @@ function P.matchup(s,api,tags)
     if not last or last.f~=s.floor+1 or not last.w then return end
     local wave=api.RollWave(s.week,last.f,s.modifier)
     if not wave or #wave==0 or #wave~=#last.w then return end
-    local info={total=0,opening=wave[1].damage,names={},stats={},monsters={},front=wave[1].def and wave[1].def.name}
+    local info={total=0,opening=wave[1].damage,names={},stats={},monsters={},villains={},front=wave[1].def and wave[1].def.name}
     for i,v in ipairs(wave) do
         if not v.def or tonumber(v.def.id)~=tonumber(last.w[i]) then return end
         info.total+=v.damage+v.maxHp
@@ -70,6 +70,9 @@ function P.matchup(s,api,tags)
     end
     for _,card in ipairs(s.pool) do
         if tags and tags.HasTag(card.id,"monster") then info.monsters[card.id]=true end
+        if tags and info.names["Hero of Humanity"] and tags.HasTag(card.id,"villain") then
+            info.villains[card.id]=true
+        end
         local dmg,hp=api.FinalCardStats(card.atk,card.hp,card.id,axes,false,{DMG_MAIN=5,HP_MAIN=5})
         local trait=((s.draft or {}).traits or {})[tostring(card.id)]
         if trait=="divine_blessing" then dmg*=1.1; hp*=1.1 end
@@ -209,8 +212,13 @@ local function planFor(attacks,available,cap,mod,build,variant)
     return plan
 end
 
+local function teamKey(sequence)
+    local ids=string.split(sequence,",")
+    table.sort(ids)
+    return table.concat(ids,",")
+end
 local function setbacks(s,history)
-    local stats={count=0,cards={},openers={},teams={},relics={},last={},clears={},streak={}}
+    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={}}
     for i,h in ipairs(history) do
         if h.gain>0 then
             local credit=math.min(3,h.gain)*0.85^(#history-i)
@@ -223,14 +231,13 @@ local function setbacks(s,history)
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=s.floor or stats.count>=20 then break end
+        if h.name=="Miracle" and h.gain==0 then stats.miracleLosses+=1 end
         local weight=0.78^stats.count
-        local ids=string.split(h.attack,",")
-        table.sort(ids)
-        local key=table.concat(ids,",")
+        local key=teamKey(h.attack)
         stats.teams[key]=(stats.teams[key] or 0)+math.max(0.55,weight)
         local first=tonumber(h.attack:match("^%d+"))
         if first then stats.openers[first]=(stats.openers[first] or 0)+weight end
-        for _,str in ipairs(ids) do
+        for str in h.attack:gmatch("%d+") do
             local id=tonumber(str)
             stats.cards[id]=(stats.cards[id] or 0)+weight
             if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
@@ -267,6 +274,13 @@ local function counterScore(v,match)
     if match.front=="Goblin Slayer" and (match.monsters or {})[v.id] then
         v.badLead=true
         v.score-=18
+    end
+    -- Hero of Humanity deals 1.65x damage to Villains. Keep them eligible
+    -- in small pools, but avoid stacking them against this wave.
+    if (match.villains or {})[v.id] then v.score-=105 end
+    if match.front=="Demon Emperor" then
+        if name=="Hero of Humanity" or name=="Kazutrash" then v.score+=85 end
+        if name=="Hunter Chairman" or name=="Restructurer" then v.score+=45 end
     end
 end
 local function relicFor(p,match,loss)
@@ -397,6 +411,44 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
     if full and not skipShort and attack["Mother Shadow"] then return formation(attack["Mother Shadow"],false) end
 end
 
+-- Against a Villain opener followed by Hero of Humanity, test different
+-- opening bursts and keep a multi-hit attacker for late damage negation.
+-- Only use complete, eligible pairs. No substitutions into a partial team.
+local emperorTrials={
+    {{"Hunter Chairman","Witch of Envy"},{"Kazutrash","Holy Sword"},{"Restructurer","Cavalry Captain"},
+        {"Human Typhoon","Calligraphy Brush"},{"Mother Shadow","Turbo Granny"}},
+    {{"Hero of Humanity","Witch of Envy"},{"White Tiger","Holy Sword"},{"Restructurer","Cavalry Captain"},
+        {"Kazutrash","Calligraphy Brush"},{"Human Typhoon","Turbo Granny"}},
+    {{"Hamon Practitioners","Turbo Granny"},{"Hunter Chairman","Holy Sword"},{"Hero of Humanity","Witch of Envy"},
+        {"White Tiger","Calligraphy Brush"},{"Human Typhoon","Cavalry Captain"}},
+}
+local function emperorPlan(cards,supports,match,loss)
+    local available,gear={},{}
+    for _,v in ipairs(cards) do
+        if not match.villains[v.id] then available[v.name]=v end
+    end
+    for _,v in ipairs(supports) do gear[v.name]=v.id end
+    for _,pairsList in ipairs(emperorTrials) do
+        local p={name="Vanguard",attack={},support={},lines={},tags=0,omit="HP_DODGE"}
+        for i,pair in ipairs(pairsList) do
+            local card,sup=available[pair[1]],gear[pair[2]]
+            if not card or not sup then break end
+            p.attack[i],p.support[i]=card.id,sup
+            p.tags+=math.sign(card.mult-1)
+            if pair[2]=="Witch of Envy" then p.carry=card.name end
+            table.insert(p.lines,("%d. %s  +  %s"):format(i,pair[1],pair[2]))
+        end
+        if #p.attack~=#pairsList then continue end
+        if loss.teams[teamKey(table.concat(p.attack,","))] then continue end
+        p.targets=table.clone(p.attack)
+        local lead=table.find(p.support,gear["Witch of Envy"])
+        p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
+        p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
+        relicFor(p,match,loss)
+        return p
+    end
+end
+
 function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
@@ -405,17 +457,23 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     local last=history[#history]
     local single=last and last.finish==s.floor and last.enemies==1
     local loss=setbacks(s,history)
-    if preferMiracle then
+    local opp=match and match.names or {}
+    local stalled=last and last.finish==s.floor and last.gain==0 and history[#history-1]
+        and history[#history-1].finish==s.floor and history[#history-1].gain==0
+    local counter=stalled and opp["Hero of Humanity"] and next(match.villains or {})
+    if counter and cap==5 and match.front=="Demon Emperor" and not s.deckLocked then
+        local p=emperorPlan(cards,supports,match,loss)
+        if p then return p end
+    end
+    if preferMiracle and not (counter and loss.miracleLosses>=2 and #cards>=cap) then
         local lineup=miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
         if lineup then return lineup end
     end
     if #cards<cap then return nil end
-    if not skipGluttony and not s.deckLocked and s.loadoutEnabled and last and last.gain==0
-        and history[#history-1] and history[#history-1].gain==0 then
+    if not skipGluttony and not s.deckLocked and s.loadoutEnabled and stalled then
         local trial=lastStand(cards,supports,cap,mod,loss,match)
         if trial then return trial end
     end
-    local opp=match and match.names or {}
     for i,build in ipairs(builds) do
         if i>5 and loss.count==0 then continue end
         if build.name=="Disrupt" and loss.count<3 then continue end
@@ -445,11 +503,9 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
         for variant=0,variants do
             local p=planFor(attacks,supports,cap,if single then "boss_rush" else mod,build,variant)
             local score=p.quality*0.23-(i-1)*(if loss.count>=2 then 0.8 else 3)-math.min(variant,cap)*2
-            local ids=table.clone(p.attack)
-            table.sort(ids)
             local overlap=0
-            for _,id in ipairs(ids) do if loss.last[id] then overlap+=1 end end
-            score-=60*(loss.teams[table.concat(ids,",")] or 0)
+            for _,id in ipairs(p.attack) do if loss.last[id] then overlap+=1 end end
+            score-=60*(loss.teams[teamKey(table.concat(p.attack,","))] or 0)
             score-=6*(loss.openers[p.attack[1]] or 0)
             if loss.count>=2 and overlap>cap-2 then score-=30 end
             for j,h in ipairs(history) do
