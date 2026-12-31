@@ -30,7 +30,7 @@ assert(P.battle(renderer,inspect)=="running")
 slots[2].fightType="boss"
 assert(P.battle(renderer,inspect)=="full")
 assert(first.name=="Sustain" and first.attack[1]==1 and first.attack[2]==2 and first.support[2]==101)
-assert(first.relic=="relic_evolution" and first.omit=="HP_DODGE")
+assert(first.relic=="relic_evolution" and first.omit=="HP_REDUC")
 assert(not table.find(first.attack,12) and not table.find(first.support,106))
 local memory={recent={}}
 for i=1,24 do
@@ -182,11 +182,15 @@ balanced.tags=2
 assert(P.draft(sustain,check,balanced,rules).option==1)
 check.draft.totals.lifestealPct=25
 assert(P.draft(sustain,check,first,rules).option==2)
-assert(P.nextGear(first,{const={HP_DODGE=2}})=="TournamentConstRefund")
+assert(P.nextGear(first,{const={HP_REDUC=2}})=="TournamentConstRefund")
+local _,partial=P.nextGear({omit="HP_DODGE"},{const={HP_DODGE=2}})
+assert(partial.key=="HP_DODGE" and partial.level==5)
 local l={const={}}
 for i=1,5 do
     local action,arg=P.nextGear(first,l)
     assert(action=="TournamentConstPurchase" and arg.level==5)
+    if i==1 then assert(arg.key=="HP_DODGE") end
+    if i==2 then assert(arg.key=="DMG_MAIN") end
     l.const[arg.key]=5
 end
 assert(P.nextGear(first,l)=="TournamentRelicEquip")
@@ -227,6 +231,9 @@ local function fixture(start,saved)
     packet("ConstPurchase",function(a)
         assert(not f.s.deckLocked)
         if f.reject then return {ok=false,reason="Rejected"} end
+        if f.requireMain and a.key=="HP_DODGE" and not f.s.loadout.const.HP_MAIN then
+            return {ok=false,reason="Requires HP"}
+        end
         f.s.loadout.const[a.key]=a.level
         f.s.loadout.constUsed+=a.level
     end)
@@ -286,6 +293,11 @@ core.toggle:SetValue(true)
 core:step(10)
 assert(core.entries==1 and core.saved.active.name=="Core")
 assert(table.concat(core.s.deck.attack,",")=="2,5,10,8,7")
+local gated=fixture(state())
+gated.requireMain=true
+gated.toggle:SetValue(true)
+gated:step(12)
+assert(gated.entries==1 and gated.s.loadout.const.HP_DODGE==5 and gated.s.loadout.const.DMG_MAIN==5)
 local trial=trialFixture()
 trial.toggle:SetValue(true)
 trial:step(10)

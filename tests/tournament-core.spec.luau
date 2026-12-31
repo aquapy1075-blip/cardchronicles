@@ -71,6 +71,27 @@ assert(table.concat(choose().support,",")=="106,102,103,104,105")
 s.usedUp[106]=true
 assert(table.concat(choose().support,",")=="105,102,103,104")
 s.usedUp={}
+local tornado={size=5,front="Terrible Tornado",second="Zenin Woman",third="Gunmaster",
+    names={["The Phoenix"]=true,["Number 8"]=true}}
+match=tornado
+s.floor=368
+h={}
+local push=choose()
+assert(table.concat(push.attack,",")=="8,1,3,4,5" and push.comparison:find("Tornado"))
+assert(table.concat(push.support,",")==table.concat(first.support,",") and push.targets[1]==3)
+table.insert(h,{name="Core",finish=368,gain=0,key=push.key,outcome={floor=369,down=4,total=5,hpLeft=0.09}})
+assert(choose().key==push.key)
+h[1].outcome.down=1
+assert(table.concat(choose().attack,",")=="8,2,3,1,5")
+s.usedUp[8]=true
+assert(table.concat(choose().attack,",")=="7,1,3,4,5")
+s.usedUp[7]=true
+assert(choose().key==first.key)
+s.usedUp={}
+match.third="Another enemy"
+assert(choose().key==first.key)
+match=nil
+assert(choose().key==first.key)
 for i=1,4 do
     s.attackerCap=i
     local p=choose()

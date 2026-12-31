@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.55** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.56** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -31,6 +31,10 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 | 5 | Mother Shadow | Death Surgeon |
 
 Core uses Evolution and maxes every constellation path except damage reduction. The Miracle gets first priority for traits. The planner retries close losses and uses enemies defeated and HP remaining to compare recent results. When changing the full team it replaces either Restructurer or Majin Warrior. A retreating substitute opens and moves The Last Vampire into the vacated slot. Supports stay in their original slots.
+
+**Constellation** prioritizes Dodge and Damage at level 5 for every automatic team, including retries saved in older versions. If the server rejects Dodge before the main paths are complete, the planner fills Damage and HP first. Draft upgrade priorities are unchanged.
+
+After a confirmed loss against Terrible Tornado, Zenin Woman, Gunmaster, The Phoenix and Number 8, Core tries Six Path in the first slot to push Tornado to the back. It can also open with Smoke Admiral for dodge against five enemies. Both variants keep four core attackers and the original support order. Close retries still take priority.
 
 The planner ranks substitutes by estimated attack and HP with weekly modifiers and traits. It considers up to four substitutes. Each must have at least 90% of the best substitute's power and at least 85% of the strongest eligible attacker's power. If the weekly pool lacks a core card, the planner fills the gap with the strongest available option. Smaller teams prioritize The Miracle with Witch of Envy and a Holy Sword donor when available.
 

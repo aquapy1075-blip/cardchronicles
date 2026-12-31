@@ -11,7 +11,7 @@ return function(ctx)
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
     local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
-    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Five completed paths • 25 stars"})
+    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Dodge + Damage first • 25 stars"})
     local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
@@ -61,7 +61,7 @@ return function(ctx)
         end
         local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal",HP_REDUC="Damage reduction"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
-            "\nMax all paths except "..omit..(if p.comparison then "\n"..p.comparison else ""))
+            "\nDodge + Damage first • Skip "..omit..(if p.comparison then "\n"..p.comparison else ""))
     end
     local function call(name,arg)
         if not live() then return end
@@ -277,18 +277,21 @@ return function(ctx)
         if delay then return delay end
         if s.loadoutEnabled then
             if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
-            local name,arg=P.nextGear(p,s.loadout)
+            local name,arg=P.nextGear(p,s.loadout,pending.mainFirst)
             if name then
                 local signature=name.."/"..tostring(if type(arg)=="table" then arg.key else arg)
                 if pending.action==signature and ctx.now()-pending.at<12 then
                     note("Waiting for loadout confirmation")
                     return 3
                 end
-                pending={action=signature,at=ctx.now()}
+                pending={action=signature,at=ctx.now(),mainFirst=pending.mainFirst}
                 note("Preparing "..p.name.." • "..tostring(s.loadout.constUsed or 0).."/25 stars")
                 local result,reason=call(name,arg)
                 if not result then
-                    if name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
+                    if name=="TournamentConstPurchase" and arg.key=="HP_DODGE" and reason then
+                        -- Some loadouts may require the main paths before a side branch.
+                        pending.mainFirst=true
+                    elseif name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
                         gluttonyRejected=s.floor
                     end
                     return 12

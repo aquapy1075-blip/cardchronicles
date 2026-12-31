@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.55"
+local SCRIPT_VERSION = "1.56"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4380,21 +4380,31 @@ local rating = {
     ["Cavalry Captain"]=272, ["Scales of Balance"]=239, ["Sage's inheritance"]=0,
 }
 local builds = {
-    {name="Sustain", omit="HP_DODGE", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
+    {name="Sustain", omit="HP_REDUC", boost={["The Last Vampire"]=32,["Hamon Practitioners"]=28,["Star Of Ruin"]=42}},
     {name="Guard", omit="DMG_CRIT", boost={["Mother Shadow"]=85,["White Tiger"]=65,["Smoke Admiral"]=68}},
     {name="Burst", omit="DMG_LIFESTEAL", boost={["Hunter Chairman"]=72,["Grim Reaper"]=50,["Aeon Robot"]=68}},
     {name="Attrition", omit="DMG_CRIT", boost={["Restructurer"]=62,["The Miracle"]=76,["Nameless Monster"]=55}},
-    {name="Pressure", omit="HP_DODGE", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
+    {name="Pressure", omit="HP_REDUC", boost={["Red Judas"]=72,["Majin Warrior"]=62,["Hunter Chairman"]=52}},
     {name="Control", omit="DMG_LIFESTEAL", boost={["Nameless Monster"]=88,["The Balance"]=98,["Mother Shadow"]=81,["Restructurer"]=73}},
     {name="Counter", omit="DMG_LIFESTEAL", boost={["White Tiger"]=90,["Restructurer"]=80,["Grim Reaper"]=56,["Hunter Chairman"]=85}},
     {name="Disrupt", omit="DMG_LIFESTEAL", boost={["Six Path"]=104,["Kazutrash"]=87,["Human Typhoon"]=95,["Hunter Chairman"]=42}},
 }
-local branches = {"DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT","HP_DODGE"}
-function P.nextGear(plan,loadout)
+local branches = {"HP_DODGE","DMG_MAIN","HP_MAIN","DMG_LIFESTEAL","HP_REDUC","DMG_CRIT"}
+local function preferredOmit(omit)
+    -- Previous versions could save retry teams without Dodge.
+    return if omit=="HP_DODGE" or omit=="DMG_MAIN" then "HP_REDUC" else omit
+end
+function P.nextGear(plan,loadout,mainFirst)
     local levels = loadout.const or {}
-    if (levels[plan.omit] or 0)>0 then return "TournamentConstRefund" end
+    local omit=preferredOmit(plan.omit)
+    if (levels[omit] or 0)>0 then return "TournamentConstRefund" end
+    if mainFirst then
+        for _,key in ipairs({"DMG_MAIN","HP_MAIN"}) do
+            if (levels[key] or 0)<5 then return "TournamentConstPurchase",{key=key,level=5} end
+        end
+    end
     for _,key in ipairs(branches) do
-        if key~=plan.omit and (levels[key] or 0)<5 then
+        if key~=omit and (levels[key] or 0)<5 then
             return "TournamentConstPurchase",{key=key,level=5}
         end
     end
@@ -4732,7 +4742,7 @@ local function lastStand(cards,supports,cap,mod,loss,match)
         if a.finisher~=b.finisher then return a.finisher==true end
         return sortScore(a,b)
     end)
-    local p=planFor(candidates,supports,cap,mod,{name="Last Stand",omit="HP_DODGE"},0)
+    local p=planFor(candidates,supports,cap,mod,{name="Last Stand",omit="HP_REDUC"},0)
     if p.attack[cap]~=carry.id or p.targets[1]~=carry.id or #p.support~=cap then return end
     p.relic="relic_gluttony"
     p.comparison="Carry in slot "..cap.." • Relic binding unverified"
@@ -4779,7 +4789,7 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
         local sequence=table.concat(ids,",")
         if tried[sequence] then return end
         local p={name="Miracle",carry="The Miracle",attack=ids,support=gear,targets={miracle,monster,donor,lead},
-            omit="HP_DODGE",tags=0,lines={},key="Miracle/"..sequence.."/"..table.concat(gear,",")}
+            omit="HP_REDUC",tags=0,lines={},key="Miracle/"..sequence.."/"..table.concat(gear,",")}
         if useDio then table.insert(p.targets,dio) end
         for i,id in ipairs(ids) do
             p.tags+=math.sign((axis(id,s.axes or {}) or 1)-1)
@@ -4864,7 +4874,7 @@ local function pairedPlan(cards,supports,match,loss,trials,s)
     if trials==deerTrials and hasCircle(s) then gear["Alchemy Circle"]=1000000060 end
     for _,pairsList in ipairs(trials) do
         local p={name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
-            omit=if relay then "HP_REDUC" elseif reversal then "DMG_LIFESTEAL" else "HP_DODGE"}
+            omit=if reversal then "DMG_LIFESTEAL" else "HP_REDUC"}
         for i,pair in ipairs(pairsList) do
             local card,sup=available[pair[1]],gear[pair[2]]
             if not card or not sup then break end
@@ -5070,7 +5080,7 @@ local function refineFinish(history,floor,match,cards,supports,loss)
     if not index then return end
     targets[index]=chosen.id
     local p={name="Adapt",key="Adapt/"..chosen.key,attack=chosen.ids,support=table.clone(h.support),
-        targets=targets,tags=0,lines={},carry=byId[targets[1]].name,relic=h.relic,omit=h.omit,
+        targets=targets,tags=0,lines={},carry=byId[targets[1]].name,relic=h.relic,omit=preferredOmit(h.omit),
         comparison=("%s survived %d/%d • testing %s in slot %d"):format(target,hits,samples,byId[chosen.id].name,chosen.slot)}
     for i,id in ipairs(p.attack) do
         p.tags+=math.sign(byId[id].mult-1)
@@ -5114,7 +5124,7 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
         if ok and score>high then
             close=near
             best={name=h.name,attack=ids,support=h.support,targets=h.targets,tags=h.tags or 0,lines=h.lines,
-                key=h.key,carry=h.carry,omit=h.omit,relic=h.relic,
+                key=h.key,carry=h.carry,omit=preferredOmit(h.omit),relic=h.relic,
                 comparison=("Retry • %d/%d down, %.1f%% enemy HP left"):format(o.down,o.total,o.hpLeft*100)}
             high=score
         end
@@ -5195,7 +5205,7 @@ local function corePlan(s,cards,supports,cap,history,match)
     end
     local results=coreResults(history,s.floor)
     local best,high=nil,-math.huge
-    local function consider(team)
+    local function consider(team,reason)
         local ids={}
         for i=1,cap do ids[i]=team[i].id end
         local key="Core/"..table.concat(ids,",").."/"..table.concat(support,",")
@@ -5209,7 +5219,7 @@ local function corePlan(s,cards,supports,cap,history,match)
         if score<=high then return end
         high=score
         local p={name="Core",key=key,attack=ids,support=support,targets={},lines={},tags=0,
-            relic="relic_evolution",omit="HP_REDUC"}
+            relic="relic_evolution",omit="HP_REDUC",comparison=reason}
         if r then p.comparison="Retry • Attempts on this wave: "..r.count end
         for i,v in ipairs(team) do
             p.tags+=math.sign(v.mult-1)
@@ -5238,7 +5248,28 @@ local function corePlan(s,cards,supports,cap,history,match)
         end
     end
     local replacements={}
+    local function highStat(v)
+        return power(v)>=math.max(0.9*power(bench[1]),0.85*strongest)
+    end
     if #missing==0 then
+        -- Only a confirmed defeat against this lineup triggers a new opener.
+        -- Keep Holy Sword on the boosted Vampire and Witch on The Miracle.
+        local enemies=match and match.names or {}
+        if cap==5 and match and match.size==5 and match.front=="Terrible Tornado"
+            and match.second=="Zenin Woman" and match.third=="Gunmaster"
+            and enemies["The Phoenix"] and enemies["Number 8"] then
+            for _,name in ipairs({"Six Path","Smoke Admiral"}) do
+                for i,v in ipairs(bench) do
+                    if i>4 or not highStat(v) then break end
+                    if v.name~=name then continue end
+                    local reason=if name=="Six Path" then "Push Terrible Tornado to the back"
+                        else "Open with dodge against five enemies"
+                    consider({v,main[1],main[3],main[4],main[5]},reason)
+                    consider({v,main[2],main[3],main[1],main[5]},reason)
+                    break
+                end
+            end
+        end
         consider(lineup)
         for _,slot in ipairs({4,2}) do
             local index=table.find(slots,slot)
@@ -5250,7 +5281,7 @@ local function corePlan(s,cards,supports,cap,history,match)
     end
     for i=math.max(1,#missing),math.min(#bench,math.max(4,#missing)) do
         local v=bench[i]
-        if best and power(v)<math.max(0.9*power(bench[1]),0.85*strongest) then break end
+        if best and not highStat(v) then break end
         for _,index in ipairs(replacements) do
             local team=table.clone(lineup)
             fill(team,index,v)
@@ -5629,7 +5660,7 @@ return function(ctx)
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
     local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
-    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Five completed paths • 25 stars"})
+    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Dodge + Damage first • 25 stars"})
     local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
@@ -5679,7 +5710,7 @@ return function(ctx)
         end
         local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal",HP_REDUC="Damage reduction"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
-            "\nMax all paths except "..omit..(if p.comparison then "\n"..p.comparison else ""))
+            "\nDodge + Damage first • Skip "..omit..(if p.comparison then "\n"..p.comparison else ""))
     end
     local function call(name,arg)
         if not live() then return end
@@ -5895,18 +5926,21 @@ return function(ctx)
         if delay then return delay end
         if s.loadoutEnabled then
             if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
-            local name,arg=P.nextGear(p,s.loadout)
+            local name,arg=P.nextGear(p,s.loadout,pending.mainFirst)
             if name then
                 local signature=name.."/"..tostring(if type(arg)=="table" then arg.key else arg)
                 if pending.action==signature and ctx.now()-pending.at<12 then
                     note("Waiting for loadout confirmation")
                     return 3
                 end
-                pending={action=signature,at=ctx.now()}
+                pending={action=signature,at=ctx.now(),mainFirst=pending.mainFirst}
                 note("Preparing "..p.name.." • "..tostring(s.loadout.constUsed or 0).."/25 stars")
                 local result,reason=call(name,arg)
                 if not result then
-                    if name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
+                    if name=="TournamentConstPurchase" and arg.key=="HP_DODGE" and reason then
+                        -- Some loadouts may require the main paths before a side branch.
+                        pending.mainFirst=true
+                    elseif name=="TournamentRelicEquip" and arg=="relic_gluttony" and reason then
                         gluttonyRejected=s.floor
                     end
                     return 12
