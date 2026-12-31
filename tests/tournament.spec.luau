@@ -254,7 +254,8 @@ local function fixture(start,saved)
         f.draft=a; f.picks=(f.picks or 0)+1
         if f.rejectUpgrade then return {ok=false,reason="You've taken this as many times as you can."} end
     end)
-    init({tab=tab,packets=packets,policy=P,base=base,cleanup={},userId=7,
+    f.results={}
+    init({tab=tab,packets=packets,policy=P,base=base,cleanup={},userId=7,results=f.results,
         battle=function()return f.mode or (if f.s.deckLocked then "running" else "free")end,
         draftRules=function()return rules end,
         alive=function()return true end,now=function()return f.time end,
@@ -299,11 +300,16 @@ f.time+=40
 f:step(3)
 assert(f.draft.option==1 and f.picks==1)
 f.board.ok=true
+f.results.defeat({fightType="tournament",floor=1,roster={p2={{currentHp=0,maxHp=100},{currentHp=60,maxHp=100}}}})
 f.s.deckLocked=false
 table.insert(f.s.deaths,{t=43,f=1,w={4,5}})
 f:step(12)
 assert(f.entries==2 and f.saved.active.key~=startKey and #f.saved.recent==1)
+assert(f.saved.recent[1].outcome.hpLeft==0.3)
+assert(f["Recent attempts"].text:find("1/2 enemies down",1,true))
 f.toggle:SetValue(false)
+f.results.defeat({fightType="tournament",floor=1,roster={p2={{currentHp=80,maxHp=100}}}})
+assert(not f.saved.active.outcome)
 local old=f.actions
 f:step(3)
 assert(not f.show and old==f.actions)

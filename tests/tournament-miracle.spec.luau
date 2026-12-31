@@ -104,6 +104,38 @@ for _,opener in ipairs({355,52,1000000117}) do
     lose(p)
 end
 assert(pick().name~="Vanguard" and pick().name~="Miracle")
+local reversal=pick()
+assert(reversal.name=="Reversal" and reversal.omit=="DMG_LIFESTEAL" and reversal.relic=="relic_evolution")
+assert(reversal.attack[1]==1000000046 and reversal.attack[2]==1000000321)
+local fight={floor=339,fightType="tournament",roster={p2={
+    {currentHp=0,maxHp=100},{currentHp=10,isDead=true,maxHp=100},{currentHp=0,maxHp=100},
+    {currentHp=50,maxHp=100},{currentHp=100,maxHp=100},
+}}}
+local result=P.outcome(fight)
+assert(result.down==3 and result.total==5 and result.hpLeft==0.3)
+assert(not P.outcome({fightType="infinite",floor=339,roster=fight.roster}))
+assert(not P.outcome({fightType="tournament",floor=339,roster={p2={{maxHp=100}}}}))
+local mem={recent=recent}
+local function defeat(p,outcome)
+    mem.active=P.start(p,s)
+    mem.active.outcome=outcome
+    table.insert(s.deaths,{f=339,t=#recent+1,w={65,39,52,45,15}})
+    assert(P.observe(mem,s)=="lost")
+end
+defeat(reversal,result)
+assert(recent[#recent].outcome==result)
+assert(pick().key==reversal.key and pick().comparison:find("Retry"))
+s.usedUp["1000000046"]=true
+assert(pick().key~=reversal.key)
+s.usedUp={}
+defeat(pick(),result)
+assert(pick().key==reversal.key)
+defeat(pick(),result)
+assert(pick().key~=reversal.key)
+local mismatch=table.clone(result)
+mismatch.floor=338
+defeat(pick(),mismatch)
+assert(recent[#recent].outcome==nil)
 match=P.matchup(s,api,nil)
 assert(pick().name=="Miracle")
 print("PASS Tournament counter teams, locked-out cards, repeated losses and fallback")

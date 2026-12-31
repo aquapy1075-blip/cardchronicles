@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.50** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.51** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -19,6 +19,10 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 **Infinite history** shows the latest five runs and can expand to twenty. It records end time in UTC+7, elapsed time, ending floor, weather, potion reservations and whether the run ended in a loss, manually or automatically. A run first seen above floor 1 shows the tracked portion only. The file is `CardChronicles/MultiBoss/<userId>/infinite-history.json` in the executor workspace.
 
 ### Auto Tournament
+
+**Recent attempts** reports enemies defeated and the percentage of total enemy HP left when the final battle snapshot matches the recorded loss. Missing snapshots are ignored. When stuck, the planner uses these results to score attackers. If a team defeated at least 60% of a wave of three or more enemies, it can retry the same loadout up to twice within the last 20 attempts. It checks that the cards and supports are still available.
+
+After repeated losses against Demon Emperor or Celeb 17, if the opening damage exceeds every eligible attacker's estimated supported HP, the planner can try four **Reversal** teams. They prioritize dodge, surviving fatal hits and forcing enemies to attack each other. These trials can take priority over Vanguard.
 
 Against **Hero of Humanity**, the planner lowers the priority of Villains. After two consecutive attempts with no progress against a Demon Emperor opener backed by Hero of Humanity, it tries up to three **Vanguard** lineups without Villains. It skips incomplete teams and attacker groups already tried on that floor in the last 20 results. This takes priority over Prefer The Miracle. After two stalled Miracle attempts against Hero of Humanity, the planner can switch to regular builds even with that preference enabled.
 

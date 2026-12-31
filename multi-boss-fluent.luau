@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.50"
+local SCRIPT_VERSION = "1.51"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -555,6 +555,7 @@ local cursor, lastAttempt, lastFinished = 0, -100, -100
 local message = "Ready. Select bosses and their borders before enabling Auto Boss."
 local connections = {}
 local cleanupTasks = {}
+local tournamentResults = {}
 local expedition: any = {enabled = false, weatherOnly = true, weathers = {}, note = "Off", queue = {}, claimed = 0, restarted = 0}
 local dungeonAutomation: any = {enabled = false, ownsCombat = false}
 local bossTickets: any = {enabled = false, used = 0, nextAt = 0, note = "Off"}
@@ -1973,7 +1974,7 @@ do
             if type(value) == "table" then
                 for slot = 1, 2 do
                     local state = value[slot]
-                    if type(state) == "table" and state.isInfiniteMode == true and state.fightId then return value end
+                    if type(state)=="table" and state.fightId and (state.isInfiniteMode or state.fightType=="tournament") then return value end
                 end
             end
         end
@@ -2337,8 +2338,15 @@ return function(ctx)
     local function capture(slot,event,closing)
         if not ctx.alive() then return end
         local state=ctx.read()[slot]
-        if not state or not state.isInfiniteMode or not state.fightId then return end
+        if not state or not state.fightId then return end
         if event and event.fightId and event.fightId~=state.fightId then return end
+        -- Share the pre-close snapshot without wrapping the renderer twice.
+        if not closing and state.fightType=="tournament" and event and event.winner=="p2"
+            and ctx.results and ctx.results.defeat then
+            ctx.results.defeat(state)
+            return
+        end
+        if not state.isInfiniteMode then return end
         if state.endRequested then
             ctx.finish(slot,state,"Manual end")
         elseif not closing and event and event.winner and event.winner~="p1" then
@@ -2370,7 +2378,7 @@ end
         local summary=weatherTab:AddParagraph({Title="Infinite history • end time (UTC+7)",Content="Loading"})
         local expand
         recordRun,expand=initHistory({
-            renderer=fightRenderer,read=rendererStates,finish=finishRun,cleanup=cleanupTasks,
+            renderer=fightRenderer,read=rendererStates,finish=finishRun,cleanup=cleanupTasks,results=tournamentResults,
             alive=function() return alive and not Kamio.Unloaded end,
             defer=function(fn) task.defer(function() setthreadidentity(8); fn() end) end,
             label=function(key)
@@ -4577,7 +4585,7 @@ local function teamKey(sequence)
     return table.concat(ids,",")
 end
 local function setbacks(s,history)
-    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={}}
+    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={},results={}}
     for i,h in ipairs(history) do
         if h.gain>0 then
             local credit=math.min(3,h.gain)*0.85^(#history-i)
@@ -4599,6 +4607,13 @@ local function setbacks(s,history)
         for str in h.attack:gmatch("%d+") do
             local id=tonumber(str)
             stats.cards[id]=(stats.cards[id] or 0)+weight
+            local o=h.outcome
+            if o and o.floor==s.floor+1 and o.total>0 then
+                local evidence=stats.results[id] or {sum=0,n=0}
+                evidence.sum+=0.65*o.down/o.total+0.35*(1-o.hpLeft)
+                evidence.n+=1
+                stats.results[id]=evidence
+            end
             if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
             if stats.count==0 then stats.last[id]=true end
         end
@@ -4781,14 +4796,28 @@ local emperorTrials={
     {{"Hamon Practitioners","Turbo Granny"},{"Hunter Chairman","Holy Sword"},{"Hero of Humanity","Witch of Envy"},
         {"White Tiger","Calligraphy Brush"},{"Human Typhoon","Cavalry Captain"}},
 }
-local function emperorPlan(cards,supports,match,loss)
+-- When raw HP cannot absorb a hit, try dodge, forced enemy attacks and
+-- fatal-hit effects. Brush protects the controller even if its damage falls.
+local reversalTrials={
+    {{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},{"Restructurer","Cavalry Captain"},
+        {"Grim Reaper","Turbo Granny"},{"The Last Vampire","Ninja Mice"}},
+    {{"Six Path","Holy Sword"},{"Nameless Monster","Witch of Envy"},{"White Tiger","Calligraphy Brush"},
+        {"Restructurer","Cavalry Captain"},{"The Last Vampire","Turbo Granny"}},
+    {{"Hamon Practitioners","Turbo Granny"},{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Hunter Chairman","Cavalry Captain"},{"Grim Reaper","Ninja Mice"}},
+    {{"Smoke Admiral","Holy Sword"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Restructurer","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
+}
+local function pairedPlan(cards,supports,match,loss,trials)
+    local reversal=trials==reversalTrials
     local available,gear={},{}
     for _,v in ipairs(cards) do
-        if not match.villains[v.id] then available[v.name]=v end
+        if reversal or not match.villains[v.id] then available[v.name]=v end
     end
     for _,v in ipairs(supports) do gear[v.name]=v.id end
-    for _,pairsList in ipairs(emperorTrials) do
-        local p={name="Vanguard",attack={},support={},lines={},tags=0,omit="HP_DODGE"}
+    for _,pairsList in ipairs(trials) do
+        local p={name=if reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
+            omit=if reversal then "DMG_LIFESTEAL" else "HP_DODGE"}
         for i,pair in ipairs(pairsList) do
             local card,sup=available[pair[1]],gear[pair[2]]
             if not card or not sup then break end
@@ -4804,8 +4833,50 @@ local function emperorPlan(cards,supports,match,loss)
         p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
         p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
         relicFor(p,match,loss)
+        if reversal and match.opening*0.675>match.stats[p.attack[1]].hp*match.support then
+            p.relic="relic_evolution"
+        end
         return p
     end
+end
+
+-- Give a near clear at most two more chances within the history window.
+-- Reuse the exact supports, relic and stars only while still legal.
+local function retryBest(history,s,cards,supports,cap,skipGluttony)
+    local counts,best,high={},nil,0
+    local available,gear={},{}
+    for _,v in ipairs(cards) do available[v.id]=true end
+    for _,v in ipairs(supports) do gear[v.id]=true end
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor or h.gain~=0 then break end
+        if h.key then counts[h.key]=(counts[h.key] or 0)+1 end
+    end
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor or h.gain~=0 then break end
+        if not h.key or counts[h.key]>=3 then continue end
+        local o=h.outcome
+        if not o or o.floor~=s.floor+1 or o.total<3 or o.down/o.total<0.6 then continue end
+        if not h.support or not h.targets or not h.omit or not h.carry or not h.lines then continue end
+        if h.relic~="relic_evolution" and h.relic~="relic_unyielding"
+            and (skipGluttony or h.relic~="relic_gluttony") then continue end
+        local ids={}
+        for str in h.attack:gmatch("%d+") do
+            if available[tonumber(str)] then table.insert(ids,tonumber(str)) end
+        end
+        if #ids~=cap or #h.support~=cap then continue end
+        local ok=true
+        for _,id in ipairs(h.support) do if not gear[id] then ok=false; break end end
+        local score=o.down/o.total+0.5*(1-o.hpLeft)
+        if ok and score>high then
+            best={name=h.name,attack=ids,support=h.support,targets=h.targets,tags=h.tags or 0,lines=h.lines,
+                key=h.key,carry=h.carry,omit=h.omit,relic=h.relic,
+                comparison=("Retry • %d/%d down, %.1f%% enemy HP left"):format(o.down,o.total,o.hpLeft*100)}
+            high=score
+        end
+    end
+    return best
 end
 
 function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
@@ -4820,8 +4891,23 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     local stalled=last and last.finish==s.floor and last.gain==0 and history[#history-1]
         and history[#history-1].finish==s.floor and history[#history-1].gain==0
     local counter=stalled and opp["Hero of Humanity"] and next(match.villains or {})
+    if stalled and not s.deckLocked and match and s.loadoutEnabled then
+        local retry=retryBest(history,s,cards,supports,cap,skipGluttony)
+        if retry then return retry end
+    end
+    local lethal=stalled and match and loss.count>=5 and cap==5 and not s.deckLocked
+    if lethal then
+        for _,v in ipairs(cards) do
+            local stats=match.stats[v.id]
+            if not stats or match.opening<=stats.hp*match.support then lethal=false; break end
+        end
+    end
+    if lethal and (not preferMiracle or counter) and (opp["Demon Emperor"] or opp["Celeb 17"]) then
+        local p=pairedPlan(cards,supports,match,loss,reversalTrials)
+        if p then return p end
+    end
     if counter and cap==5 and match.front=="Demon Emperor" and not s.deckLocked then
-        local p=emperorPlan(cards,supports,match,loss)
+        local p=pairedPlan(cards,supports,match,loss,emperorTrials)
         if p then return p end
     end
     if preferMiracle and not (counter and loss.miracleLosses>=2 and #cards>=cap) then
@@ -4841,6 +4927,14 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             local v=table.clone(card)
             counterScore(v,match)
             v.score+=(build.boost[v.name] or 0)+math.min(35,16*(loss.clears[v.id] or 0))
+            local evidence=loss.results[v.id]
+            if evidence then
+                v.score+=math.clamp(110*(evidence.sum-0.35*evidence.n)/(evidence.n+2),-35,55)
+            end
+            if lethal then
+                if v.name=="Nameless Monster" then v.score+=125 end
+                if v.name=="Smoke Admiral" or v.name=="Grim Reaper" then v.score+=60 end
+            end
             -- Repeated one-shot losses favor control, hit negation and fatal-hit
             -- survival. Rotate the actual core, not only the order or build name.
             if loss.count>=2 then
@@ -4883,6 +4977,21 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     return best
 end
 
+function P.outcome(state)
+    local enemies=state.roster and state.roster.p2
+    local floor=tonumber(state.floor)
+    if state.fightType~="tournament" or not floor or not enemies or #enemies==0 then return end
+    local left,max,down=0,0,0
+    for _,v in ipairs(enemies) do
+        local hp,maximum=tonumber(v.currentHp),tonumber(v.maxHp)
+        if not hp or not maximum or maximum<=0 then return end
+        max+=maximum
+        if v.isDead or hp<=0 then down+=1 else left+=math.min(hp,maximum) end
+    end
+    if down==#enemies then return end
+    return {floor=floor,total=#enemies,down=down,hpLeft=left/max}
+end
+
 function P.observe(memory,s)
     local a=memory.active
     if not a then return "idle" end
@@ -4902,6 +5011,10 @@ function P.observe(memory,s)
         local row={key=a.key,name=a.name,attack=a.attack,start=a.start,finish=finish,
             gain=math.max(0,finish-a.start),time=last.t,wave=last.f,enemies=if type(last.w)=="table" then #last.w else nil,
             lines=a.lines,relic=a.relic,omit=a.omit}
+        if a.outcome and a.outcome.floor==last.f and a.outcome.total==row.enemies then
+            row.outcome=a.outcome
+            row.support,row.carry,row.targets,row.tags=a.support,a.carry,a.targets,a.tags
+        end
         table.insert(memory.recent,row)
         if #memory.recent>20 then table.remove(memory.recent,1) end
         return "lost"
@@ -4912,7 +5025,7 @@ function P.start(p,s)
     local deaths=s.deaths or {}
     return {name=p.name,key=p.key,attack=table.concat(p.attack,","),start=s.floor or 0,
         count=#deaths,previous=(deaths[#deaths] or {}).t,targets=p.targets,tags=p.tags,lines=p.lines,
-        carry=p.carry,relic=p.relic,omit=p.omit,comparison=p.comparison}
+        support=p.support,carry=p.carry,relic=p.relic,omit=p.omit,comparison=p.comparison}
 end
 
 -- The deck can remain locked outside combat. A hidden battle is still a
@@ -5098,6 +5211,13 @@ return function(ctx)
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
+    if ctx.results then
+        ctx.results.defeat=function(state)
+            if live() and memory and memory.active then
+                memory.active.outcome=P.outcome(state)
+            end
+        end
+    end
     local function note(message)
         if live() then status:SetDesc(message) end
     end
@@ -5112,6 +5232,11 @@ return function(ctx)
         for _,v in ipairs(h) do if not best or v.gain>best.gain then best=v end end
         local line=if last then ("Last • %s  +%d floors (%d → %d)\nBest gain • %s  +%d  |  %d/20 results")
             :format(last.name,last.gain,last.start,last.finish,best.name,best.gain,#h) else "No tracked results yet."
+        if last and last.outcome then
+            local o=last.outcome
+            line..=("\nFloor %d • %d/%d enemies down • %.1f%% enemy HP left")
+                :format(o.floor,o.down,o.total,o.hpLeft*100)
+        end
         learning:SetDesc(line..(if memory.volatile then "\nFile unavailable • session only" else ""))
     end
     local function showPlan(p)
@@ -5408,7 +5533,7 @@ end
     local folder = "CardChronicles/MultiBoss/" .. tostring(player.UserId)
     local path = folder .. "/tournament.json"
     local http = game:GetService("HttpService")
-    tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,
+    tourInit({policy=tourPolicy, base=policy, tab=tournamentTab, packets=packets, userId=player.UserId,results=tournamentResults,
         battle=function() return tourPolicy.battle(fightRenderer,getupvalues) end,
         draftRules=function() return importModule(RS.Shared.TournamentDraftConfig) end,
         matchup=function(state)

@@ -18,6 +18,13 @@ return function(ctx)
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
     local function live() return ctx.alive() and enable.Value==true end
+    if ctx.results then
+        ctx.results.defeat=function(state)
+            if live() and memory and memory.active then
+                memory.active.outcome=P.outcome(state)
+            end
+        end
+    end
     local function note(message)
         if live() then status:SetDesc(message) end
     end
@@ -32,6 +39,11 @@ return function(ctx)
         for _,v in ipairs(h) do if not best or v.gain>best.gain then best=v end end
         local line=if last then ("Last • %s  +%d floors (%d → %d)\nBest gain • %s  +%d  |  %d/20 results")
             :format(last.name,last.gain,last.start,last.finish,best.name,best.gain,#h) else "No tracked results yet."
+        if last and last.outcome then
+            local o=last.outcome
+            line..=("\nFloor %d • %d/%d enemies down • %.1f%% enemy HP left")
+                :format(o.floor,o.down,o.total,o.hpLeft*100)
+        end
         learning:SetDesc(line..(if memory.volatile then "\nFile unavailable • session only" else ""))
     end
     local function showPlan(p)

@@ -218,7 +218,7 @@ local function teamKey(sequence)
     return table.concat(ids,",")
 end
 local function setbacks(s,history)
-    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={}}
+    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={},results={}}
     for i,h in ipairs(history) do
         if h.gain>0 then
             local credit=math.min(3,h.gain)*0.85^(#history-i)
@@ -240,6 +240,13 @@ local function setbacks(s,history)
         for str in h.attack:gmatch("%d+") do
             local id=tonumber(str)
             stats.cards[id]=(stats.cards[id] or 0)+weight
+            local o=h.outcome
+            if o and o.floor==s.floor+1 and o.total>0 then
+                local evidence=stats.results[id] or {sum=0,n=0}
+                evidence.sum+=0.65*o.down/o.total+0.35*(1-o.hpLeft)
+                evidence.n+=1
+                stats.results[id]=evidence
+            end
             if (stats.streak[id] or 0)==stats.count then stats.streak[id]=stats.count+1 end
             if stats.count==0 then stats.last[id]=true end
         end
@@ -422,14 +429,28 @@ local emperorTrials={
     {{"Hamon Practitioners","Turbo Granny"},{"Hunter Chairman","Holy Sword"},{"Hero of Humanity","Witch of Envy"},
         {"White Tiger","Calligraphy Brush"},{"Human Typhoon","Cavalry Captain"}},
 }
-local function emperorPlan(cards,supports,match,loss)
+-- When raw HP cannot absorb a hit, try dodge, forced enemy attacks and
+-- fatal-hit effects. Brush protects the controller even if its damage falls.
+local reversalTrials={
+    {{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},{"Restructurer","Cavalry Captain"},
+        {"Grim Reaper","Turbo Granny"},{"The Last Vampire","Ninja Mice"}},
+    {{"Six Path","Holy Sword"},{"Nameless Monster","Witch of Envy"},{"White Tiger","Calligraphy Brush"},
+        {"Restructurer","Cavalry Captain"},{"The Last Vampire","Turbo Granny"}},
+    {{"Hamon Practitioners","Turbo Granny"},{"Smoke Admiral","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Hunter Chairman","Cavalry Captain"},{"Grim Reaper","Ninja Mice"}},
+    {{"Smoke Admiral","Holy Sword"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Restructurer","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
+}
+local function pairedPlan(cards,supports,match,loss,trials)
+    local reversal=trials==reversalTrials
     local available,gear={},{}
     for _,v in ipairs(cards) do
-        if not match.villains[v.id] then available[v.name]=v end
+        if reversal or not match.villains[v.id] then available[v.name]=v end
     end
     for _,v in ipairs(supports) do gear[v.name]=v.id end
-    for _,pairsList in ipairs(emperorTrials) do
-        local p={name="Vanguard",attack={},support={},lines={},tags=0,omit="HP_DODGE"}
+    for _,pairsList in ipairs(trials) do
+        local p={name=if reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
+            omit=if reversal then "DMG_LIFESTEAL" else "HP_DODGE"}
         for i,pair in ipairs(pairsList) do
             local card,sup=available[pair[1]],gear[pair[2]]
             if not card or not sup then break end
@@ -445,8 +466,50 @@ local function emperorPlan(cards,supports,match,loss)
         p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
         p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
         relicFor(p,match,loss)
+        if reversal and match.opening*0.675>match.stats[p.attack[1]].hp*match.support then
+            p.relic="relic_evolution"
+        end
         return p
     end
+end
+
+-- Give a near clear at most two more chances within the history window.
+-- Reuse the exact supports, relic and stars only while still legal.
+local function retryBest(history,s,cards,supports,cap,skipGluttony)
+    local counts,best,high={},nil,0
+    local available,gear={},{}
+    for _,v in ipairs(cards) do available[v.id]=true end
+    for _,v in ipairs(supports) do gear[v.id]=true end
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor or h.gain~=0 then break end
+        if h.key then counts[h.key]=(counts[h.key] or 0)+1 end
+    end
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor or h.gain~=0 then break end
+        if not h.key or counts[h.key]>=3 then continue end
+        local o=h.outcome
+        if not o or o.floor~=s.floor+1 or o.total<3 or o.down/o.total<0.6 then continue end
+        if not h.support or not h.targets or not h.omit or not h.carry or not h.lines then continue end
+        if h.relic~="relic_evolution" and h.relic~="relic_unyielding"
+            and (skipGluttony or h.relic~="relic_gluttony") then continue end
+        local ids={}
+        for str in h.attack:gmatch("%d+") do
+            if available[tonumber(str)] then table.insert(ids,tonumber(str)) end
+        end
+        if #ids~=cap or #h.support~=cap then continue end
+        local ok=true
+        for _,id in ipairs(h.support) do if not gear[id] then ok=false; break end end
+        local score=o.down/o.total+0.5*(1-o.hpLeft)
+        if ok and score>high then
+            best={name=h.name,attack=ids,support=h.support,targets=h.targets,tags=h.tags or 0,lines=h.lines,
+                key=h.key,carry=h.carry,omit=h.omit,relic=h.relic,
+                comparison=("Retry • %d/%d down, %.1f%% enemy HP left"):format(o.down,o.total,o.hpLeft*100)}
+            high=score
+        end
+    end
+    return best
 end
 
 function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skipShort)
@@ -461,8 +524,23 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     local stalled=last and last.finish==s.floor and last.gain==0 and history[#history-1]
         and history[#history-1].finish==s.floor and history[#history-1].gain==0
     local counter=stalled and opp["Hero of Humanity"] and next(match.villains or {})
+    if stalled and not s.deckLocked and match and s.loadoutEnabled then
+        local retry=retryBest(history,s,cards,supports,cap,skipGluttony)
+        if retry then return retry end
+    end
+    local lethal=stalled and match and loss.count>=5 and cap==5 and not s.deckLocked
+    if lethal then
+        for _,v in ipairs(cards) do
+            local stats=match.stats[v.id]
+            if not stats or match.opening<=stats.hp*match.support then lethal=false; break end
+        end
+    end
+    if lethal and (not preferMiracle or counter) and (opp["Demon Emperor"] or opp["Celeb 17"]) then
+        local p=pairedPlan(cards,supports,match,loss,reversalTrials)
+        if p then return p end
+    end
     if counter and cap==5 and match.front=="Demon Emperor" and not s.deckLocked then
-        local p=emperorPlan(cards,supports,match,loss)
+        local p=pairedPlan(cards,supports,match,loss,emperorTrials)
         if p then return p end
     end
     if preferMiracle and not (counter and loss.miracleLosses>=2 and #cards>=cap) then
@@ -482,6 +560,14 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             local v=table.clone(card)
             counterScore(v,match)
             v.score+=(build.boost[v.name] or 0)+math.min(35,16*(loss.clears[v.id] or 0))
+            local evidence=loss.results[v.id]
+            if evidence then
+                v.score+=math.clamp(110*(evidence.sum-0.35*evidence.n)/(evidence.n+2),-35,55)
+            end
+            if lethal then
+                if v.name=="Nameless Monster" then v.score+=125 end
+                if v.name=="Smoke Admiral" or v.name=="Grim Reaper" then v.score+=60 end
+            end
             -- Repeated one-shot losses favor control, hit negation and fatal-hit
             -- survival. Rotate the actual core, not only the order or build name.
             if loss.count>=2 then
@@ -524,6 +610,21 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     return best
 end
 
+function P.outcome(state)
+    local enemies=state.roster and state.roster.p2
+    local floor=tonumber(state.floor)
+    if state.fightType~="tournament" or not floor or not enemies or #enemies==0 then return end
+    local left,max,down=0,0,0
+    for _,v in ipairs(enemies) do
+        local hp,maximum=tonumber(v.currentHp),tonumber(v.maxHp)
+        if not hp or not maximum or maximum<=0 then return end
+        max+=maximum
+        if v.isDead or hp<=0 then down+=1 else left+=math.min(hp,maximum) end
+    end
+    if down==#enemies then return end
+    return {floor=floor,total=#enemies,down=down,hpLeft=left/max}
+end
+
 function P.observe(memory,s)
     local a=memory.active
     if not a then return "idle" end
@@ -543,6 +644,10 @@ function P.observe(memory,s)
         local row={key=a.key,name=a.name,attack=a.attack,start=a.start,finish=finish,
             gain=math.max(0,finish-a.start),time=last.t,wave=last.f,enemies=if type(last.w)=="table" then #last.w else nil,
             lines=a.lines,relic=a.relic,omit=a.omit}
+        if a.outcome and a.outcome.floor==last.f and a.outcome.total==row.enemies then
+            row.outcome=a.outcome
+            row.support,row.carry,row.targets,row.tags=a.support,a.carry,a.targets,a.tags
+        end
         table.insert(memory.recent,row)
         if #memory.recent>20 then table.remove(memory.recent,1) end
         return "lost"
@@ -553,7 +658,7 @@ function P.start(p,s)
     local deaths=s.deaths or {}
     return {name=p.name,key=p.key,attack=table.concat(p.attack,","),start=s.floor or 0,
         count=#deaths,previous=(deaths[#deaths] or {}).t,targets=p.targets,tags=p.tags,lines=p.lines,
-        carry=p.carry,relic=p.relic,omit=p.omit,comparison=p.comparison}
+        support=p.support,carry=p.carry,relic=p.relic,omit=p.omit,comparison=p.comparison}
 end
 
 -- The deck can remain locked outside combat. A hidden battle is still a

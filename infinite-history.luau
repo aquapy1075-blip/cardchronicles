@@ -40,8 +40,15 @@ return function(ctx)
     local function capture(slot,event,closing)
         if not ctx.alive() then return end
         local state=ctx.read()[slot]
-        if not state or not state.isInfiniteMode or not state.fightId then return end
+        if not state or not state.fightId then return end
         if event and event.fightId and event.fightId~=state.fightId then return end
+        -- Share the pre-close snapshot without wrapping the renderer twice.
+        if not closing and state.fightType=="tournament" and event and event.winner=="p2"
+            and ctx.results and ctx.results.defeat then
+            ctx.results.defeat(state)
+            return
+        end
+        if not state.isInfiniteMode then return end
         if state.endRequested then
             ctx.finish(slot,state,"Manual end")
         elseif not closing and event and event.winner and event.winner~="p1" then

@@ -151,6 +151,14 @@ local ctx={
     end,renderer=renderer,cleanup=cleanup,
 }
 local record,expand=history(ctx)
+local seen=0
+ctx.results={defeat=function(s) assert(s==states[1]); seen+=1 end}
+states[1]={fightId="t1",fightType="tournament"}
+renderer.OnFightEnd(1,{fightId="stale",winner="p2"})
+renderer.OnFightEnd(1,{fightId="t1",winner="p1"})
+renderer.Close(1)
+assert(seen==0)
+assert(renderer.OnFightEnd(1,{fightId="t1",winner="p2"})==12 and seen==1 and #events==0)
 states[1]={fightId="boss"}
 states[2]=inf(200,"foo")
 assert(renderer.OnFightEnd(1,{winner="p2"})==12)
