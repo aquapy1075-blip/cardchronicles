@@ -191,3 +191,83 @@ fight.roster.p2[4].name="Noir"
 local snapshot=P.outcome(fight)
 assert(snapshot.survivors[1].name=="Noir" and snapshot.survivors[1].hp==0.5)
 print("PASS Tournament Pushback, lineup refinement, near-clear limits and survivors")
+
+table.clear(recent)
+s.usedUp={}
+s.floor=363
+local enemyIds={1000000003,1000000044,1000000068,1000000073,1000000232}
+local names={"Soul Warrior","Deer Girl","Camera Girl","Explosive Mage","7th Captain"}
+s.deaths={{f=364,t=50,w=enemyIds}}
+s.draft.traits={["1000000319"]="abyss_sovereign",["1000000302"]="solid_frame_3"}
+api.RollWave=function()
+    local wave={}
+    for i,name in ipairs(names) do
+        table.insert(wave,{def={id=enemyIds[i],name=name},damage=4600,maxHp=9200})
+    end
+    return wave
+end
+match=P.matchup(s,api)
+assert(match.second=="Deer Girl")
+assert(math.abs(match.stats[1000000319].power-825*3*1.15)<0.001)
+assert(math.abs(match.stats[1000000302].hp-763*2*1.05)<0.001)
+local stale={active={previous=12,start=360},recent={}}
+table.insert(s.deaths,{f=364,t=51,w=enemyIds})
+assert(P.observe(stale,s)=="changed" and #stale.recent==0 and not stale.active)
+local relay=pick()
+assert(relay.name=="Relay" and relay.carry=="The Miracle" and relay.omit=="HP_REDUC")
+assert(table.concat(relay.attack,",")=="355,1000000302,1000000099,1000000319,1000000095")
+assert(table.concat(relay.support,",")=="1000000032,1000000923,1000000025,1000000062,1000000060")
+assert(not P.nextGear(relay,{const={DMG_MAIN=5,HP_MAIN=5,HP_DODGE=5,DMG_CRIT=5,DMG_LIFESTEAL=5},relic="relic_evolution"}))
+local roster={}
+for i,name in ipairs(names) do table.insert(roster,{name=name,maxHp=100,currentHp=if i==5 then 30 else 0}) end
+table.insert(roster,{name="Angry Deer",maxHp=50,currentHp=0})
+local function end364(p)
+    mem.active=P.start(p,s)
+    mem.active.outcome=P.outcome({fightType="tournament",floor=364,roster={p2=roster}})
+    table.insert(s.deaths,{t=52+#recent,f=364,w=enemyIds})
+    assert(P.observe(mem,s)=="lost")
+    return recent[#recent]
+end
+local summoned=end364(relay)
+assert(summoned.enemies==5 and summoned.outcome.total==6 and summoned.outcome.down==5)
+assert(pick().key==relay.key and pick().comparison:find("Retry"))
+s.usedUp["1000000060"]=true
+assert(pick().name=="Relay" and not table.find(pick().support,1000000060))
+s.usedUp={}
+roster[6].name="Unrelated"
+assert(end364(relay).outcome==nil)
+table.clear(recent)
+for i=1,4 do
+    local p=pick()
+    assert(p.name=="Relay" and p.attack[1]~=1000000081 and p.attack[2]==1000000302)
+    end364(p)
+end
+assert(pick().name~="Relay")
+print("PASS Tournament Relay, manual progress, trait bonuses and Deer Girl summons")
+
+table.clear(recent)
+s.floor=364
+names={"Primera Espada","Kazutrash","Blue Judas","Miss Blizzard","Fairy Tactician"}
+enemyIds={56,35,38,47,76}
+s.deaths={{f=365,t=70,w=enemyIds}}
+defs[7]={name="Death Surgeon",type="Support"}
+table.insert(s.supports,7)
+match=P.matchup(s,api)
+assert(match.third=="Blue Judas" and match.names["Fairy Tactician"])
+for _,position in ipairs({3,3,2,3}) do
+    local p=pick()
+    assert(p.name=="Relay" and p.attack[position]==1000000319 and p.support[position]==1000000062)
+    local miracle=table.find(p.attack,1000000302)
+    assert(p.support[miracle-1]==1000000032 and p.support[miracle]==1000000923)
+    assert(p.targets[1]==1000000302 and p.attack[5]==1000000095)
+    mem.active=P.start(p,s)
+    table.insert(s.deaths,{t=71+#recent,f=365,w=enemyIds})
+    assert(P.observe(mem,s)=="lost")
+end
+assert(pick().name~="Relay")
+table.clear(recent)
+s.usedUp["7"]=true
+assert(pick().name=="Relay" and not table.find(pick().support,7))
+s.deckLocked=true
+assert(pick().name~="Relay")
+print("PASS Blue Judas multi-hit positioning, support availability and locked run")

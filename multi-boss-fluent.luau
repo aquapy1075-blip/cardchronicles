@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.52"
+local SCRIPT_VERSION = "1.53"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4405,6 +4405,13 @@ local function sortScore(a,b)
     if a.score==b.score then return a.id<b.id end
     return a.score>b.score
 end
+local function traitBoost(trait)
+    if trait=="abyss_sovereign" then return 1.15,1.15 end
+    if trait=="divine_blessing" then return 1.1,1.1 end
+    if trait=="solid_frame_3" then return 1,1.05 end
+    if trait=="solid_frame_2" then return 1,1.03 end
+    return 1,1
+end
 -- Use the same stats as the tournament history panel for the last defeat.
 -- Only compare a wave if it is still the next fight and its IDs match.
 function P.matchup(s,api,tags)
@@ -4418,6 +4425,7 @@ function P.matchup(s,api,tags)
         if not v.def or tonumber(v.def.id)~=tonumber(last.w[i]) then return end
         info.total+=v.damage+v.maxHp
         info.names[v.def.name]=true
+        if i==2 then info.second=v.def.name elseif i==3 then info.third=v.def.name end
         local text=string.lower(v.def.abilityDesc or "")
         if text:find("dodge",1,true) or text:find("negate incoming",1,true) then
             info.avoidance=(info.avoidance or 0)+1
@@ -4443,8 +4451,9 @@ function P.matchup(s,api,tags)
         end
         local dmg,hp=api.FinalCardStats(card.atk,card.hp,card.id,axes,false,{DMG_MAIN=5,HP_MAIN=5})
         local trait=((s.draft or {}).traits or {})[tostring(card.id)]
-        if trait=="divine_blessing" then dmg*=1.1; hp*=1.1 end
-        if trait=="solid_frame_2" then hp*=1.03 end
+        local dmgMult,hpMult=traitBoost(trait)
+        dmg*=dmgMult
+        hp*=hpMult
         local power=dmg*(1+((totals.dmgPct or 0)+(totals.momentumPct or 0))/100)+hp*(1+(totals.hpPct or 0)/100)
         info.stats[card.id]={power=power,hp=hp*(1+(totals.hpPct or 0)/100)}
     end
@@ -4485,8 +4494,9 @@ local function pool(s,defs,base,axis)
             if text:find("immune to status",1,true) then bonus+=40 end
         end
         local trait=((s.draft or {}).traits or {})[tostring(id)]
-        if trait then bonus+=if trait=="divine_blessing" then 50 elseif trait=="solid_frame_2" then 8 else 22 end
-        local donorPower=power*(if trait=="divine_blessing" then 1.1 elseif trait=="solid_frame_2" then 1.02 else 1)
+        if trait then bonus+=if trait=="abyss_sovereign" then 75 elseif trait=="divine_blessing" then 50 elseif trait=="solid_frame_2" then 8 else 22 end
+        local dmgMult,hpMult=traitBoost(trait)
+        local donorPower=power*(dmgMult+2*hpMult)/3
         table.insert(attacks,{id=id,name=name,donorPower=donorPower,score=score+bonus+(power-750)*0.22,
             rear=rear,first=first,mult=mult})
     end
@@ -4586,7 +4596,7 @@ local function teamKey(sequence)
     return table.concat(ids,",")
 end
 local function setbacks(s,history)
-    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},relics={},last={},clears={},streak={},results={}}
+    local stats={count=0,miracleLosses=0,cards={},openers={},teams={},orders={},relics={},last={},clears={},streak={},results={}}
     for i,h in ipairs(history) do
         if h.gain>0 then
             local credit=math.min(3,h.gain)*0.85^(#history-i)
@@ -4602,6 +4612,7 @@ local function setbacks(s,history)
         if h.name=="Miracle" and h.gain==0 then stats.miracleLosses+=1 end
         local weight=0.78^stats.count
         local key=teamKey(h.attack)
+        stats.orders[h.attack]=true
         stats.teams[key]=(stats.teams[key] or 0)+math.max(0.55,weight)
         local first=tonumber(h.attack:match("^%d+"))
         if first then stats.openers[first]=(stats.openers[first] or 0)+weight end
@@ -4777,6 +4788,7 @@ local function miraclePlan(s,defs,axis,history,match,loss,cap,cards,skipShort)
     local full=cap>=5 and dio~=nil and captain~=nil
     if cap>=5 and not full and skipShort then return end
     for _,name in ipairs(openers) do
+        if name=="Six Path" and match and match.second=="Deer Girl" then continue end
         local lead=attack[name]
         if lead then
             local p=formation(lead,full)
@@ -4809,16 +4821,47 @@ local reversalTrials={
     {{"Smoke Admiral","Holy Sword"},{"The Last Vampire","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
         {"Restructurer","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
 }
-local function pairedPlan(cards,supports,match,loss,trials)
+-- Keep the player's Holy Sword -> Miracle pairing. Pushing Soul Warrior
+-- back here would bring Deer Girl and her summon into play immediately.
+local deerTrials={
+    {{"Hunter Chairman","Holy Sword"},{"The Miracle","Witch of Envy"},{"Restructurer","Ninja Mice"},
+        {"The Last Vampire","Cavalry Captain"},{"Mother Shadow","Alchemy Circle"}},
+    {{"Restructurer","Holy Sword"},{"The Miracle","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"The Last Vampire","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
+    {{"Grim Reaper","Holy Sword"},{"The Miracle","Witch of Envy"},{"Restructurer","Ninja Mice"},
+        {"The Last Vampire","Cavalry Captain"},{"Mother Shadow","Turbo Granny"}},
+    {{"Hunter Chairman","Holy Sword"},{"The Miracle","Witch of Envy"},{"Nameless Monster","Calligraphy Brush"},
+        {"Restructurer","Cavalry Captain"},{"The Last Vampire","Turbo Granny"}},
+}
+-- Blue Judas dodges the first two attacks. Try the three-hit Vampire
+-- around the middle of the deck, with Majin Warrior as a second option.
+local dodgeTrials={
+    {{"Restructurer","Holy Sword"},{"The Miracle","Witch of Envy"},{"The Last Vampire","Cavalry Captain"},
+        {"Majin Warrior","Ninja Mice"},{"Mother Shadow","Death Surgeon"}},
+    {{"Hunter Chairman","Holy Sword"},{"The Miracle","Witch of Envy"},{"The Last Vampire","Cavalry Captain"},
+        {"Restructurer","Ninja Mice"},{"Mother Shadow","Turbo Granny"}},
+    {{"Restructurer","Ninja Mice"},{"The Last Vampire","Cavalry Captain"},{"Majin Warrior","Holy Sword"},
+        {"The Miracle","Witch of Envy"},{"Mother Shadow","Death Surgeon"}},
+    {{"Grim Reaper","Holy Sword"},{"The Miracle","Witch of Envy"},{"The Last Vampire","Cavalry Captain"},
+        {"Restructurer","Ninja Mice"},{"Mother Shadow","Turbo Granny"}},
+}
+local function hasCircle(s)
+    local used=s.usedUp or {}
+    return table.find(s.supports or {},1000000060) and not used[1000000060] and not used["1000000060"]
+end
+local function pairedPlan(cards,supports,match,loss,trials,s)
     local reversal=trials==reversalTrials
+    local relay=trials==deerTrials or trials==dodgeTrials
     local available,gear={},{}
     for _,v in ipairs(cards) do
-        if reversal or not match.villains[v.id] then available[v.name]=v end
+        if reversal or relay or not match.villains[v.id] then available[v.name]=v end
     end
     for _,v in ipairs(supports) do gear[v.name]=v.id end
+    -- Only this exact Mother Shadow pairing uses Circle in the rear.
+    if trials==deerTrials and hasCircle(s) then gear["Alchemy Circle"]=1000000060 end
     for _,pairsList in ipairs(trials) do
-        local p={name=if reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
-            omit=if reversal then "DMG_LIFESTEAL" else "HP_DODGE"}
+        local p={name=if relay then "Relay" elseif reversal then "Reversal" else "Vanguard",attack={},support={},lines={},tags=0,
+            omit=if relay then "HP_REDUC" elseif reversal then "DMG_LIFESTEAL" else "HP_DODGE"}
         for i,pair in ipairs(pairsList) do
             local card,sup=available[pair[1]],gear[pair[2]]
             if not card or not sup then break end
@@ -4828,12 +4871,17 @@ local function pairedPlan(cards,supports,match,loss,trials)
             table.insert(p.lines,("%d. %s  +  %s"):format(i,pair[1],pair[2]))
         end
         if #p.attack~=#pairsList then continue end
-        if loss.teams[teamKey(table.concat(p.attack,","))] then continue end
+        local order=table.concat(p.attack,",")
+        if loss.orders[order] or (not relay and loss.teams[teamKey(order)]) then continue end
         p.targets=table.clone(p.attack)
         local lead=table.find(p.support,gear["Witch of Envy"])
         p.targets[1],p.targets[lead]=p.targets[lead],p.targets[1]
         p.key=p.name.."/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
         relicFor(p,match,loss)
+        if relay then
+            p.relic="relic_evolution"
+            p.comparison=if trials==deerTrials then "Keep Deer Girl behind the opener" else "Multi-hit attacks for Blue Judas"
+        end
         if reversal and match.opening*0.675>match.stats[p.attack[1]].hp*match.support then
             p.relic="relic_evolution"
         end
@@ -4950,7 +4998,10 @@ local function retryBest(history,s,cards,supports,cap,skipGluttony)
         end
         if #ids~=cap or #h.support~=cap then continue end
         local ok=true
-        for _,id in ipairs(h.support) do if not gear[id] then ok=false; break end end
+        for slot,id in ipairs(h.support) do
+            if not gear[id] and not (h.name=="Relay" and slot==5 and ids[slot]==1000000095
+                and id==1000000060 and hasCircle(s)) then ok=false; break end
+        end
         local score=o.down/o.total+0.5*(1-o.hpLeft)+(if near then 1 else 0)
         if ok and score>high then
             close=near
@@ -4975,7 +5026,16 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
     local stalled=last and last.finish==s.floor and last.gain==0 and history[#history-1]
         and history[#history-1].finish==s.floor and history[#history-1].gain==0
     local counter=stalled and opp["Hero of Humanity"] and next(match.villains or {})
-    if stalled and not s.deckLocked and match and s.loadoutEnabled then
+    local relay
+    if match and match.size==5 and cap==5 and not s.deckLocked then
+        if match.front=="Soul Warrior" and match.second=="Deer Girl" and opp["Camera Girl"] then
+            relay=deerTrials
+        elseif match.third=="Blue Judas" and opp["Fairy Tactician"] then
+            relay=dodgeTrials
+        end
+    end
+    local relayRetry=relay and last and last.name=="Relay" and last.finish==s.floor and last.gain==0
+    if (stalled or relayRetry) and not s.deckLocked and match and s.loadoutEnabled then
         local retry,close=retryBest(history,s,cards,supports,cap,skipGluttony)
         if close then return retry end
         if cap==5 and match.size==5 and match.front=="Shining One" and
@@ -4984,6 +5044,10 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             if p then return p end
         end
         if retry then return retry end
+    end
+    if relay then
+        local p=pairedPlan(cards,supports,match,loss,relay,s)
+        if p then return p end
     end
     local lethal=stalled and match and loss.count>=5 and cap==5 and not s.deckLocked
     if lethal then
@@ -5016,6 +5080,7 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
         for _,card in ipairs(cards) do
             local v=table.clone(card)
             counterScore(v,match)
+            if relay==deerTrials and v.name=="Six Path" then v.badLead=true; v.score-=90 end
             v.score+=(build.boost[v.name] or 0)+math.min(35,16*(loss.clears[v.id] or 0))
             local evidence=loss.results[v.id]
             if evidence then
@@ -5072,7 +5137,10 @@ function P.outcome(state)
     local floor=tonumber(state.floor)
     if state.fightType~="tournament" or not floor or not enemies or #enemies==0 then return end
     local left,max,down,survivors=0,0,0,{}
+    local deerGirl,angryDeer=false,false
     for _,v in ipairs(enemies) do
+        if v.name=="Deer Girl" then deerGirl=true end
+        if v.name=="Angry Deer" then angryDeer=true end
         local hp,maximum=tonumber(v.currentHp),tonumber(v.maxHp)
         if not hp or not maximum or maximum<=0 then return end
         max+=maximum
@@ -5086,7 +5154,7 @@ function P.outcome(state)
         end
     end
     if down==#enemies then return end
-    return {floor=floor,total=#enemies,down=down,hpLeft=left/max,survivors=survivors}
+    return {floor=floor,total=#enemies,down=down,hpLeft=left/max,survivors=survivors,deerSummoned=deerGirl and angryDeer}
 end
 
 function P.observe(memory,s)
@@ -5094,6 +5162,12 @@ function P.observe(memory,s)
     if not a then return "idle" end
     local deaths=s.deaths or {}
     local last=deaths[#deaths]
+    -- Manual fights can advance the server history while automation is off.
+    -- Don't credit those floors to an old pending team on the next load.
+    if a.previous and last and last.t~=a.previous and #deaths>=2 and deaths[#deaths-1].t~=a.previous then
+        memory.active=nil
+        return "changed"
+    end
     if s.deckLocked then
         if s.deck and s.deck.attack and table.concat(s.deck.attack,",")~=a.attack then
             memory.active=nil
@@ -5108,7 +5182,10 @@ function P.observe(memory,s)
         local row={key=a.key,name=a.name,attack=a.attack,start=a.start,finish=finish,
             gain=math.max(0,finish-a.start),time=last.t,wave=last.f,enemies=if type(last.w)=="table" then #last.w else nil,
             lines=a.lines,relic=a.relic,omit=a.omit}
-        if a.outcome and a.outcome.floor==last.f and a.outcome.total==row.enemies then
+        local o=a.outcome
+        local summoned=o and o.deerSummoned and row.enemies and o.total==row.enemies+1
+            and table.find(last.w,1000000044) and not table.find(last.w,1000000131)
+        if o and o.floor==last.f and (o.total==row.enemies or summoned) then
             row.outcome=a.outcome
             row.support,row.carry,row.targets,row.tags=a.support,a.carry,a.targets,a.tags
         end
@@ -5347,7 +5424,7 @@ return function(ctx)
             gear:SetDesc("Current team • "..p.relic:sub(7).." • Keeping equipped stars")
             return
         end
-        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
+        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal",HP_REDUC="Damage reduction"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
             "\nMax all paths except "..omit..(if p.comparison then "\n"..p.comparison else ""))
     end

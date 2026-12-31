@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.52** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.53** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -20,6 +20,10 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 
 ### Auto Tournament
 
+**Relay** keeps Holy Sword immediately before The Miracle with Witch of Envy. Against Soul Warrior followed by Deer Girl with Camera Girl present, it opens without Six Path to avoid bringing the summoner forward. Against Blue Judas in slot three with Fairy Tactician present, it positions The Last Vampire in slot two or three to try to exhaust both dodges. These trials use Evolution and max every path except damage reduction. Relay can run before Prefer The Miracle and falls back when its complete lineups have been tried or are unavailable.
+
+The planner accounts for Abyss Sovereign and Solid Frame HP bonuses. A matching loss can include an extra Angry Deer. Stale pending attempts are discarded if intervening manual results have displaced their place in the server history.
+
 **Recent attempts** reports enemies defeated, total HP left and the names and HP percentages of surviving enemies when available. The planner ignores missing snapshots. After two stalled attempts it can retry a loadout that defeated at least 60% of a wave of three or more enemies. It checks availability and counts identical loadouts across build names in the last 20 attempts. The retry budget is three attempts including the original, or six if only one enemy survived with at most 12% of the entire wave's HP.
 
 **Pushback** targets five-enemy waves led by Shining One with Witch of Dreams or Ice Captain. It opens with Six Path to move Shining One to the back. After trying the same lineup, it compares average results and changes one attacker at a time while keeping support positions, stars and relic fixed. Very close retries take priority.
@@ -28,7 +32,7 @@ After repeated losses against Demon Emperor or Celeb 17, if the opening damage e
 
 Against **Hero of Humanity**, the planner lowers the priority of Villains. After two consecutive attempts with no progress against a Demon Emperor opener backed by Hero of Humanity, it tries up to three **Vanguard** lineups without Villains. It skips incomplete teams and attacker groups already tried on that floor in the last 20 results. This takes priority over Prefer The Miracle. After two stalled Miracle attempts against Hero of Humanity, the planner can switch to regular builds even with that preference enabled.
 
-**Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer, Majin Warrior and Smoke Admiral in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. The exceptions for Alchemy Circle and Chimera Puppeteer apply only to this formation's first slot.
+**Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer, Majin Warrior and Smoke Admiral in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. Chimera Puppeteer is limited to this formation's first slot. Alchemy Circle is also allowed on Mother Shadow in Relay's fifth slot against Deer Girl.
 
 Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can reset and reassign the tournament's 25 stars, equip a tournament relic, enter runs and spend available draft rerolls on weak offers. Existing draft picks are preserved. Turning it off stops further actions and leaves the current run and loadout in place.
 

@@ -57,7 +57,7 @@ return function(ctx)
             gear:SetDesc("Current team • "..p.relic:sub(7).." • Keeping equipped stars")
             return
         end
-        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal"})[p.omit]
+        local omit=({HP_DODGE="Dodge",DMG_CRIT="Crit",DMG_LIFESTEAL="Lifesteal",HP_REDUC="Damage reduction"})[p.omit]
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
             "\nMax all paths except "..omit..(if p.comparison then "\n"..p.comparison else ""))
     end
