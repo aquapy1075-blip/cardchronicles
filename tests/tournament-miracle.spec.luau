@@ -271,3 +271,48 @@ assert(pick().name=="Relay" and not table.find(pick().support,7))
 s.deckLocked=true
 assert(pick().name~="Relay")
 print("PASS Blue Judas multi-hit positioning, support availability and locked run")
+
+-- A Guard lineup exhausted its close retries. Noir repeatedly survived.
+table.clear(recent)
+s.floor=365
+s.deckLocked=false
+s.usedUp={}
+names={"Gunmaster","Zenin Woman","Golden Girl","Savage Fishman","Noir"}
+enemyIds={67,66,77,134,364}
+s.deaths={{f=366,t=90,w=enemyIds}}
+match=P.matchup(s,api,{HasTag=function(id,tag)return id==364 and tag=="monster" end})
+assert(match.enemies.Noir.monster and match.enemies.Noir.position==5)
+local guard={name="Guard",attack={1000000319,41,1000000099,1000000046,1000000095},
+    targets={1000000319,41,1000000099,1000000046,1000000095},carry="The Last Vampire",
+    support={1000000923,1000000021,1000000025,1000000910,1000000062},lines={},tags=3,
+    key="Guard/test",omit="DMG_CRIT",relic="relic_unyielding"}
+local function lose366(p,close)
+    mem.active=P.start(p,s)
+    local left={{name="Noir",hp=if close then 0.25 else 1}}
+    if not close then table.insert(left,{name="Savage Fishman",hp=0.65}) end
+    mem.active.outcome={floor=366,down=5-#left,total=5,hpLeft=if close then 0.05 else 0.33,survivors=left}
+    table.insert(s.deaths,{f=366,t=91+#recent,w=enemyIds})
+    assert(P.observe(mem,s)=="lost")
+end
+lose366(guard,true)
+for i=2,6 do
+    lose366(guard,false)
+    if i<6 then assert(pick().key==guard.key) end
+end
+local adapted=pick()
+assert(adapted.name=="Adapt" and adapted.comparison:find("Noir survived 6/6",1,true))
+assert(adapted.attack[4]==1000000321 and adapted.targets[4]==1000000321)
+assert(guard.attack[4]==1000000046 and guard.targets[4]==1000000046)
+for i=1,5 do
+    assert(adapted.support[i]==guard.support[i])
+    if i~=4 then assert(adapted.attack[i]==guard.attack[i]) end
+end
+assert(adapted.omit==guard.omit and adapted.relic==guard.relic)
+s.usedUp["1000000321"]=true
+assert(not table.find(pick().attack,1000000321))
+s.usedUp={}
+for i=1,3 do lose366(adapted,false) end
+assert(pick().name=="Adapt" and pick().key~=adapted.key)
+for _,h in ipairs(recent) do h.outcome.survivors=nil end
+assert(pick().name~="Adapt")
+print("PASS Tournament recurring survivors, single-slot adjustments, exclusions and missing HP reports")

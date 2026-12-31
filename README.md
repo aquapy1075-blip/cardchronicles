@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.53** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.54** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -19,6 +19,8 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 **Infinite history** shows the latest five runs and can expand to twenty. It records end time in UTC+7, elapsed time, ending floor, weather, potion reservations and whether the run ended in a loss, manually or automatically. A run first seen above floor 1 shows the tracked portion only. The file is `CardChronicles/MultiBoss/<userId>/infinite-history.json` in the executor workspace.
 
 ### Auto Tournament
+
+**Adapt** looks for an enemy that survived at least three battles and at least 60% of the complete reports on the current five-enemy wave. After eligible retries, it ranks teams by their best and average results. It tests one change in slots 3–5, keeping the first two attackers, the carry, rear helpers, support positions, relic and stars. The loadout panel shows the survivor count and the new pick. The planner skips combinations already attempted and returns to other strategies after eight Adapt results in the recent history.
 
 **Relay** keeps Holy Sword immediately before The Miracle with Witch of Envy. Against Soul Warrior followed by Deer Girl with Camera Girl present, it opens without Six Path to avoid bringing the summoner forward. Against Blue Judas in slot three with Fairy Tactician present, it positions The Last Vampire in slot two or three to try to exhaust both dodges. These trials use Evolution and max every path except damage reduction. Relay can run before Prefer The Miracle and falls back when its complete lineups have been tried or are unavailable.
 

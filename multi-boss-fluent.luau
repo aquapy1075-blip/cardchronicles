@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.53"
+local SCRIPT_VERSION = "1.54"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4420,11 +4420,14 @@ function P.matchup(s,api,tags)
     if not last or last.f~=s.floor+1 or not last.w then return end
     local wave=api.RollWave(s.week,last.f,s.modifier)
     if not wave or #wave==0 or #wave~=#last.w then return end
-    local info={total=0,size=#wave,opening=wave[1].damage,names={},stats={},monsters={},villains={},front=wave[1].def and wave[1].def.name}
+    local info={total=0,size=#wave,opening=wave[1].damage,names={},stats={},monsters={},villains={},
+        enemies={},front=wave[1].def and wave[1].def.name}
     for i,v in ipairs(wave) do
         if not v.def or tonumber(v.def.id)~=tonumber(last.w[i]) then return end
         info.total+=v.damage+v.maxHp
         info.names[v.def.name]=true
+        info.enemies[v.def.name]={monster=tags and tags.HasTag(v.def.id,"monster"),
+            villain=tags and tags.HasTag(v.def.id,"villain"),position=i}
         if i==2 then info.second=v.def.name elseif i==3 then info.third=v.def.name end
         local text=string.lower(v.def.abilityDesc or "")
         if text:find("dodge",1,true) or text:find("negate incoming",1,true) then
@@ -4970,6 +4973,111 @@ local function loadoutKey(h)
     end
     return h.key
 end
+-- Find a recurring survivor and a lineup that has already reached it.
+-- Keep the opener, its backup, rear helpers, gear and support order intact.
+local function refineFinish(history,floor,match,cards,supports,loss)
+    local groups,seen,survivors={},{},{}
+    local samples,trials=0,0
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=floor then break end
+        local key=loadoutKey(h)
+        if key then seen[key]=true end
+        if h.name=="Adapt" then trials+=1 end
+        local o=h.outcome
+        if not o or o.floor~=floor+1 or o.total~=5 or not o.survivors or #o.survivors~=5-o.down then continue end
+        samples+=1
+        local counted={}
+        for _,v in ipairs(o.survivors) do
+            if match.enemies[v.name] and not counted[v.name] then
+                survivors[v.name]=(survivors[v.name] or 0)+1
+                counted[v.name]=true
+            end
+        end
+        if not h.omit or not h.support or #h.support~=5 or not h.targets or #h.targets~=5
+            or (h.relic~="relic_evolution" and h.relic~="relic_unyielding") then continue end
+        local g=groups[key] or {n=0,sum=0,peak=0}
+        groups[key]=g
+        local score=0.55*o.down/5+0.45*(1-o.hpLeft)
+        g.n+=1
+        g.sum+=score
+        if score>g.peak then g.peak,g.row=score,h end
+    end
+    if samples<3 or trials>=8 then return end
+    local target,hits=nil,0
+    for name,n in pairs(survivors) do
+        if n>hits or (n==hits and match.enemies[name].position>match.enemies[target].position) then
+            target,hits=name,n
+        end
+    end
+    if hits<3 or hits/samples<0.6 then return end
+    local byId,gear={},{}
+    for _,v in ipairs(cards) do byId[v.id]=v end
+    for _,v in ipairs(supports) do gear[v.id]=v.name end
+    local best,high=nil,-math.huge
+    for _,g in pairs(groups) do
+        local h=g.row
+        if not h or h.outcome.down<3 or g.peak<0.6 then continue end
+        local ids={}
+        for str in h.attack:gmatch("%d+") do
+            local id=tonumber(str)
+            if byId[id] and not table.find(ids,id) then table.insert(ids,id) end
+        end
+        if #ids~=5 or not table.find(ids,h.targets[1]) then continue end
+        local legal=true
+        for _,id in ipairs(h.support) do if not gear[id] then legal=false; break end end
+        if not legal then continue end
+        -- A lucky result alone shouldn't outweigh repeated progress.
+        local quality=0.55*g.peak+0.45*(g.sum+0.45)/(g.n+1)
+        if quality>high or (quality==high and h.attack<best.row.attack) then
+            best,high={row=h,ids=ids},quality
+        end
+    end
+    if not best then return end
+    local h,ids=best.row,best.ids
+    local enemy=match.enemies[target]
+    local chosen,top=nil,-math.huge
+    for slot=5,3,-1 do
+        local old=byId[ids[slot]]
+        if old.rear or old.id==h.targets[1] or gear[h.support[slot]]=="Holy Sword" then continue end
+        for _,v in ipairs(cards) do
+            if v.first or v.rear or table.find(ids,v.id) then continue end
+            local trial=table.clone(ids)
+            trial[slot]=v.id
+            local sequence=table.concat(trial,",")
+            local key=sequence.."/"..table.concat(h.support,",").."/"..h.omit.."/"..h.relic
+            if seen[key] then continue end
+            local score=v.score+slot*15
+            if old.name=="Restructurer" or old.name=="The Last Vampire" then score-=75 end
+            if old.name=="Smoke Admiral" then score+=50 end
+            if v.name=="Nameless Monster" and target=="Noir" then
+                score+=if gear[h.support[slot]]=="Calligraphy Brush" then 200 else 115
+            elseif v.name=="Hunter Chairman" and enemy.monster then score+=115
+            elseif v.name=="Hero of Humanity" and enemy.villain then score+=140
+            elseif v.name=="Majin Warrior" and slot>=4 and not match.punishHits then score+=80
+            elseif v.name=="The Last Vampire" and not match.punishHits then score+=45 end
+            if v.name=="Six Path" or v.name=="Smoke Admiral" then score-=95 end
+            local evidence=loss.results[v.id]
+            if evidence then score+=70*(evidence.sum-0.5*evidence.n)/(evidence.n+2) end
+            if score>top or (score==top and v.id<chosen.id) then
+                chosen,top={ids=trial,slot=slot,id=v.id,key=key},score
+            end
+        end
+    end
+    if not chosen then return end
+    local targets=table.clone(h.targets)
+    local index=table.find(targets,ids[chosen.slot])
+    if not index then return end
+    targets[index]=chosen.id
+    local p={name="Adapt",key="Adapt/"..chosen.key,attack=chosen.ids,support=table.clone(h.support),
+        targets=targets,tags=0,lines={},carry=byId[targets[1]].name,relic=h.relic,omit=h.omit,
+        comparison=("%s survived %d/%d • testing %s in slot %d"):format(target,hits,samples,byId[chosen.id].name,chosen.slot)}
+    for i,id in ipairs(p.attack) do
+        p.tags+=math.sign(byId[id].mult-1)
+        p.lines[i]=("%d. %s  +  %s"):format(i,byId[id].name,gear[p.support[i]])
+    end
+    return p
+end
 -- Allow up to six attempts for a very close finish, otherwise three.
 local function retryBest(history,s,cards,supports,cap,skipGluttony)
     local counts,best,high,close={},nil,0,false
@@ -5044,6 +5152,10 @@ function P.select(s,defs,base,axis,history,match,skipGluttony,preferMiracle,skip
             if p then return p end
         end
         if retry then return retry end
+        if cap==5 and match.size==5 and match.enemies then
+            local p=refineFinish(history,s.floor,match,cards,supports,loss)
+            if p then return p end
+        end
     end
     if relay then
         local p=pairedPlan(cards,supports,match,loss,relay,s)
