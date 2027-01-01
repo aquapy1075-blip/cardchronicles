@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.61"
+local SCRIPT_VERSION = "1.62"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -532,6 +532,29 @@ local autoHideBattle = true
 local hideRewards = true
 local hiddenRewardCount = 0
 local antiAfk = true
+local idleGuard=(function()
+-- BEGIN IDLE GUARD
+-- Only intercept this game's idle request. Preserve inherited methods on unload.
+return function(packet)
+    local blocked=0
+    local function stop() blocked+=1 end
+    local function active()
+        return type(packet)=="table" and rawget(packet,"Fire")==stop
+    end
+    local original
+    local function set(on)
+        if type(packet)~="table" or table.isfrozen(packet) then return end
+        if on and not active() and type(packet.Fire)=="function" then
+            original=rawget(packet,"Fire")
+            rawset(packet,"Fire",stop)
+        elseif not on and active() then
+            rawset(packet,"Fire",original)
+        end
+    end
+    return {set=set,active=active,count=function() return blocked end}
+end
+-- END IDLE GUARD
+end)()(packets.AFKTP)
 local antiAfkPulses = 0
 local antiAfkWarned = false
 local antiAfkBusy = false
@@ -599,6 +622,8 @@ local function status()
         hideRewards = hideRewards, hiddenRewardCount = hiddenRewardCount,
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
         antiAfkStatus = antiAfkStatus,
+        afkGuardActive=idleGuard.active(), blockedIdleRejoins=idleGuard.count(),
+        networkRecovery=Kamio.Options.CCAutoReconnect.Value, updateRecovery=Kamio.Options.CCUpdateRecovery.Value,
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
             claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue,
             weathers = table.clone(expedition.weathers), slots = expedition.slots, syncAge = expedition.syncedAt and os.clock() - expedition.syncedAt},
@@ -727,13 +752,15 @@ do
     end)
     table.insert(connections, connection)
 end
--- Leave the native idle rejoin available if simulated input fails.
+table.insert(cleanupTasks,function() idleGuard.set(false) end)
 local function renderAntiAfkStatus()
     if not antiAfkSummary or Kamio.Unloaded then return end
     setthreadidentity(8)
     antiAfkSummary:SetDesc((if antiAfk then antiAfkStatus else "Off")
-        .. "\nInput pulses: " .. antiAfkPulses .. " | Native rejoin allowed")
+        .. "\nInput pulses: " .. antiAfkPulses .. (if idleGuard.active() then " | Idle rejoins blocked: "..idleGuard.count()
+            elseif antiAfk then " | Idle guard unavailable" else " | Idle guard off"))
 end
+idleGuard.set(true)
 local function pulseAntiAfk()
     if not alive or Kamio.Unloaded or not antiAfk or antiAfkBusy then return end
     antiAfkBusy = true
@@ -2846,11 +2873,12 @@ local reconnectOption = settingsTab:AddToggle("CCAutoReconnect", {
 })
 local reconnectStatus = settingsTab:AddParagraph({Title="Reconnect status", Content="Off"})
 local antiAfkOption = settingsTab:AddToggle("CCAntiAFK", {
-    Title = "Anti-AFK", Description = "Send input every 60 seconds and keep native rejoin available. Works while Auto Boss is off.",
+    Title = "Anti-AFK", Description = "Block the game's 18-minute idle rejoin and send input every minute.",
     Default = true
 })
 antiAfkOption:OnChanged(function(value)
     antiAfk = value == true
+    idleGuard.set(antiAfk)
     antiAfkWarned = false
     renderAntiAfkStatus()
 end)
@@ -6444,7 +6472,7 @@ return function(rejoin)
         local text=tostring(message or ""):lower()
         local number=tonumber(code)
         if not number or number<260 then number=tonumber(text:match("%f[%d](%d%d%d)%f[%D]")) end
-        local shutdown=number==288 or number==274 or number==276 or (not number and
+        local shutdown=number==288 or number==274 or (not number and
             (text:find("server has shut down",1,true) or text:find("server is restarting",1,true)))
         if text:find("kick",1,true) or text:find("ban",1,true) or text:find("moderation",1,true)
             or (not shutdown and number and number>=260 and number~=277 and number~=279) then
@@ -6653,6 +6681,13 @@ control.OnInvoke = function(action, arg)
         return Kamio.Options.CCAutoTournament.Value
     end
     if action == "tournament_enabled" then return Kamio.Options.CCAutoTournament.Value end
+    if action == "enable_recovery" then
+        antiAfkOption:SetValue(true)
+        reconnectOption:SetValue(true)
+        updateRecovery:SetValue(true)
+        saveChangedConfig()
+        return idleGuard.active()
+    end
     if action == "hide_rewards" then hideRewardsOption:SetValue(arg == true); return true end
     if action == "hide_battle" then hideBattleOption:SetValue(arg == true); return true end
     if action == "configure_esp" and type(arg) == "table" then

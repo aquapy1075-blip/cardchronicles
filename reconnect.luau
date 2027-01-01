@@ -6,7 +6,7 @@ return function(rejoin)
         local text=tostring(message or ""):lower()
         local number=tonumber(code)
         if not number or number<260 then number=tonumber(text:match("%f[%d](%d%d%d)%f[%D]")) end
-        local shutdown=number==288 or number==274 or number==276 or (not number and
+        local shutdown=number==288 or number==274 or (not number and
             (text:find("server has shut down",1,true) or text:find("server is restarting",1,true)))
         if text:find("kick",1,true) or text:find("ban",1,true) or text:find("moderation",1,true)
             or (not shutdown and number and number>=260 and number~=277 and number~=279) then
