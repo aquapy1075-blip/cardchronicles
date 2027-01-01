@@ -16,3 +16,20 @@ check(false)
 check(true,310,"")
 assert(calls==5)
 print("PASS network reconnect, exclusions, retry cap and cancellation")
+
+local servers={}
+local restart=create(function(fresh) table.insert(servers,fresh) end)
+for _,code in ipairs({278,267,287,277}) do
+    restart(false,0,"",code,true)
+    restart(false,10,"",code,true)
+end
+assert(#servers==0)
+restart(false,11,"",288,true)
+restart(false,16,"",288,true)
+assert(#servers==0)
+restart(false,17,"",288,true)
+assert(#servers==1 and servers[1])
+restart(false)
+restart(true,20,"",277,true)
+restart(true,23,"",277,true)
+assert(#servers==2 and not servers[2])

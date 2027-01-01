@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.59"
+local SCRIPT_VERSION = "1.60"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -534,7 +534,6 @@ local hiddenRewardCount = 0
 local antiAfk = true
 local antiAfkPulses = 0
 local antiAfkWarned = false
-local antiAfkBlockedRejoins = 0
 local antiAfkBusy = false
 local antiAfkStatus = "Starting"
 local antiAfkSummary
@@ -599,7 +598,7 @@ local function status()
         autoHideBattle = autoHideBattle, hiddenBattleCount = hiddenBattleCount,
         hideRewards = hideRewards, hiddenRewardCount = hiddenRewardCount,
         antiAfk = antiAfk, antiAfkPulses = antiAfkPulses,
-        antiAfkStatus = antiAfkStatus, antiAfkBlockedRejoins = antiAfkBlockedRejoins,
+        antiAfkStatus = antiAfkStatus,
         expedition = {enabled = expedition.enabled, weather = expedition.weather, note = expedition.note,
             claimed = expedition.claimed, restarted = expedition.restarted, queue = expedition.queue,
             weathers = table.clone(expedition.weathers), slots = expedition.slots, syncAge = expedition.syncedAt and os.clock() - expedition.syncedAt},
@@ -728,45 +727,29 @@ do
     end)
     table.insert(connections, connection)
 end
--- GameClient requests an AFK rejoin after 1080 seconds via both Idled and Heartbeat.
--- Override this packet instance only, leaving its shared metatable and other teleports alone.
-local afkPacket: any = packets.AFKTP
-local originalAfkFire = if type(afkPacket) == "table" then rawget(afkPacket, "Fire") else nil
-local afkGuard
-local function updateAntiAfkGuard()
-    if type(afkPacket) ~= "table" then return end
-    if antiAfk then
-        rawset(afkPacket, "Fire", afkGuard)
-    elseif rawget(afkPacket, "Fire") == afkGuard then
-        rawset(afkPacket, "Fire", originalAfkFire)
-    end
-end
-afkGuard = function()
-    antiAfkBlockedRejoins += 1
-end
+-- Leave the native idle rejoin available if simulated input fails.
 local function renderAntiAfkStatus()
     if not antiAfkSummary or Kamio.Unloaded then return end
     setthreadidentity(8)
     antiAfkSummary:SetDesc((if antiAfk then antiAfkStatus else "Off")
-        .. "\nInput pulses: " .. antiAfkPulses .. " | AFK rejoins blocked: " .. antiAfkBlockedRejoins)
+        .. "\nInput pulses: " .. antiAfkPulses .. " | Native rejoin allowed")
 end
 local function pulseAntiAfk()
     if not alive or Kamio.Unloaded or not antiAfk or antiAfkBusy then return end
     antiAfkBusy = true
     local ok, err = pcall(function()
         setthreadidentity(8)
-        updateAntiAfkGuard()
         if type(isrbxactive) == "function" and isrbxactive() and type(mousemoverel) == "function" then
             mousemoverel(1, 0)
             mousemoverel(-1, 0)
-            antiAfkStatus = "Native input sent; AFK rejoin guard active"
+            antiAfkStatus = "Native input sent"
         else
             local virtualUser = game:GetService("VirtualUser")
             virtualUser:CaptureController()
             virtualUser:Button2Down(Vector2.zero, workspace.CurrentCamera.CFrame)
             task.wait(0.1)
             virtualUser:Button2Up(Vector2.zero, workspace.CurrentCamera.CFrame)
-            antiAfkStatus = "Background input attempted; AFK rejoin guard active"
+            antiAfkStatus = "Background input attempted"
         end
     end)
     antiAfkBusy = false
@@ -781,11 +764,6 @@ local function pulseAntiAfk()
     end
     renderAntiAfkStatus()
 end
-table.insert(cleanupTasks, function()
-    if type(afkPacket) == "table" and rawget(afkPacket, "Fire") == afkGuard then
-        rawset(afkPacket, "Fire", originalAfkFire)
-    end
-end)
 table.insert(connections, player.Idled:Connect(pulseAntiAfk))
 task.spawn(function()
     while alive and not Kamio.Unloaded do
@@ -2858,19 +2836,22 @@ menuKey:OnChanged(function()
     setthreadidentity(8)
     bindingLabel:SetDesc("Current key: " .. tostring(menuKey.Value))
 end)
+local updateRecovery=settingsTab:AddToggle("CCUpdateRecovery", {
+    Title="Update Recovery", Default=true,
+    Description="Join a new server after shutdown. Reload this script, config and Anti-AFK after same-place teleports."
+})
 local reconnectOption = settingsTab:AddToggle("CCAutoReconnect", {
     Title="Auto Reconnect", Default=false,
-    Description="Retry network disconnects in this exact server only. Reopen the script manually after rejoining."
+    Description="Retry network disconnects in this exact server only."
 })
 local reconnectStatus = settingsTab:AddParagraph({Title="Reconnect status", Content="Off"})
 local antiAfkOption = settingsTab:AddToggle("CCAntiAFK", {
-    Title = "Anti-AFK", Description = "Block the game's AFK rejoin and send input every 60 seconds. Works while Auto Boss is off.",
+    Title = "Anti-AFK", Description = "Send input every 60 seconds and keep native rejoin available. Works while Auto Boss is off.",
     Default = true
 })
 antiAfkOption:OnChanged(function(value)
     antiAfk = value == true
     antiAfkWarned = false
-    updateAntiAfkGuard()
     renderAntiAfkStatus()
 end)
 antiAfkSummary = settingsTab:AddParagraph({Title = "Anti-AFK status", Content = "Starting"})
@@ -6191,6 +6172,10 @@ local configOK, configError = pcall(function()
         saveManager:LoadAutoloadConfig()
     end
 end)
+if player:GetAttribute("CCResumeAfterTeleport") then
+    player:SetAttribute("CCResumeAfterTeleport",nil)
+    antiAfkOption:SetValue(true)
+end
 if not configOK then
     settingsTab:AddParagraph({Title = "Config unavailable", Content = tostring(configError)})
 end
@@ -6396,28 +6381,33 @@ do
     local visited = {[game.JobId] = true}
     local monitor = (function()
 -- BEGIN RECONNECT
--- One retry schedule per network disconnect. Never change the target instance.
+-- Network retries stay on the same instance. Shutdowns require a fresh one.
 return function(rejoin)
-    local attempts, due = 0, nil
-    return function(enabled, now, message, code)
-        if not enabled then attempts,due=0,nil; return "Off" end
+    local attempts, due, fresh = 0, nil, false
+    return function(enabled, now, message, code, updates)
+        if not enabled and not updates then attempts,due,fresh=0,nil,false; return "Off" end
         local text=tostring(message or ""):lower()
-        local number=tonumber(text:match("%f[%d](%d%d%d)%f[%D]")) or tonumber(code)
+        local number=tonumber(code)
+        if not number or number<260 then number=tonumber(text:match("%f[%d](%d%d%d)%f[%D]")) end
+        local shutdown=number==288 or number==274 or number==276 or (not number and
+            (text:find("server has shut down",1,true) or text:find("server is restarting",1,true)))
         if text:find("kick",1,true) or text:find("ban",1,true) or text:find("moderation",1,true)
-            or (number and number>=260 and number~=277 and number~=279) then
+            or (not shutdown and number and number>=260 and number~=277 and number~=279) then
             due=nil
             return "No retry for this disconnect"
         end
-        if number==277 or number==279 or text:find("lost connection",1,true)
-            or text:find("connection lost",1,true) or text:find("mất kết nối",1,true) then
+        if shutdown and updates then
+            if not fresh then attempts,due,fresh=0,now+6,true end
+        elseif enabled and not shutdown and (number==277 or number==279 or text:find("lost connection",1,true)
+            or text:find("connection lost",1,true) or text:find("mất kết nối",1,true)) then
             due=due or now+3
         end
-        if not due then return "Watching for network disconnects" end
+        if not due then return if updates then "Watching for server restarts" else "Watching for network disconnects" end
         if attempts>=5 then return "Retry limit reached. Rejoin manually." end
-        if now<due then return "Same server retry in "..math.ceil(due-now).."s" end
+        if now<due then return (if fresh then "New server in " else "Same server retry in ")..math.ceil(due-now).."s" end
         attempts+=1
         due=now+math.min(60,12*2^(attempts-1))
-        local ok=pcall(rejoin)
+        local ok=pcall(rejoin,fresh)
         return (if ok then "Rejoin requested" else "Rejoin failed").." ("..attempts.."/5)"
     end
 end
@@ -6425,29 +6415,72 @@ end
     end)()
     local guiService=game:GetService("GuiService")
     local serverId=game.JobId
-    local check=monitor(function()
-        teleport:TeleportToPlaceInstance(game.PlaceId,serverId,player)
-    end)
-    local generation=0
-    reconnectOption:OnChanged(function(on)
-        generation+=1
-        local token=generation
-        check(false)
-        reconnectStatus:SetDesc(if on then "Watching for network disconnects" else "Off")
-        if not on then return end
-        task.spawn(function()
-            while alive and not Kamio.Unloaded and generation==token do
-                task.wait(3)
-                if not alive or Kamio.Unloaded or generation~=token then break end
-                if not busy and serverId~="" then
-                    local ok,msg=pcall(function() return guiService:GetErrorMessage() end)
-                    local codeOK,code=pcall(function() return guiService:GetErrorCode().Value end)
-                    local note=check(true,os.clock(),if ok then msg else "",if codeOK then code else nil)
-                    if not ok and not codeOK then note="Disconnect detection unavailable on this client" end
-                    if alive and not Kamio.Unloaded and token==generation then reconnectStatus:SetDesc(note) end
-                end
-            end
+    local queue=queue_on_teleport or queueonteleport
+    local queued,travelling=false,false
+    local function prepare()
+        if queued or not updateRecovery.Value or type(queue)~="function" then return end
+        queued=true
+        local ok=pcall(queue,([=[
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    if game.GameId~=9844129216 or game.PlaceId~=%d then return end
+    local players=game:GetService("Players")
+    local user=players.LocalPlayer
+    if not user or user.UserId~=%d or user:GetAttribute("CCResumeStarted") then return end
+    user:SetAttribute("CCResumeStarted",true)
+    local scripts=user:WaitForChild("PlayerScripts",60)
+    local mods=scripts and scripts:WaitForChild("Modules",60)
+    if not mods or not mods:WaitForChild("BossUI",60) then return end
+    for i=1,4 do
+        if user:FindFirstChild("_CCMultiBossStop") then return end
+        local ok,err=pcall(function()
+            local src=game:HttpGet("https://raw.githubusercontent.com/aquapy1075-blip/cardchronicles/master/multi-boss-fluent.luau",true)
+            local run=assert(loadstring(src))
+            if user:FindFirstChild("_CCMultiBossStop") then return end
+            user:SetAttribute("CCResumeAfterTeleport",true)
+            run()
         end)
+        if ok then return end
+        warn("[CC Update Recovery] "..tostring(err))
+        task.wait(i*3)
+    end
+end)
+]=]):format(game.PlaceId,player.UserId))
+        if not ok then queued=false; warn("[CC] Could not queue automatic reload") end
+    end
+    table.insert(connections,player.OnTeleport:Connect(function(state)
+        if state==Enum.TeleportState.Failed then travelling=false; return end
+        if travelling or not alive or Kamio.Unloaded then return end
+        travelling=true
+        prepare()
+        pcall(saveChangedConfig)
+    end))
+    local check=monitor(function(fresh)
+        prepare()
+        pcall(saveChangedConfig)
+        if fresh then teleport:Teleport(game.PlaceId,player)
+        else teleport:TeleportToPlaceInstance(game.PlaceId,serverId,player) end
+    end)
+    local function resetMonitor()
+        check(false)
+        reconnectStatus:SetDesc("Checking recovery settings")
+    end
+    reconnectOption:OnChanged(resetMonitor)
+    updateRecovery:OnChanged(resetMonitor)
+    task.spawn(function()
+        while alive and not Kamio.Unloaded do
+            task.wait(3)
+            if not alive or Kamio.Unloaded then break end
+            if busy or travelling or serverId=="" then continue end
+            local network,updates=reconnectOption.Value,updateRecovery.Value
+            if not network and not updates then reconnectStatus:SetDesc("Off"); continue end
+            local ok,msg=pcall(function() return guiService:GetErrorMessage() end)
+            local codeOK,code=pcall(function() return guiService:GetErrorCode().Value end)
+            local note=check(network,os.clock(),if ok then msg else "",if codeOK then code else nil,updates)
+            if not ok and not codeOK then note="Disconnect detection unavailable on this client" end
+            if updates and type(queue)~="function" then note..=" | Auto reload unsupported" end
+            if alive and not Kamio.Unloaded then reconnectStatus:SetDesc(note) end
+        end
     end)
     local function showHopStatus(text)
         setthreadidentity(8)
