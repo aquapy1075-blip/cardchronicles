@@ -101,7 +101,7 @@ return function(ctx)
         if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
         if next(ends) then return done("Target reached â€¢ ending Infinite") end
-        if matched then return done("Target weather active • rolling paused") end
+        if matched then return done("Target weather active - rolling paused") end
         -- A weather notification can check Auto End immediately. Only the
         -- regular worker may spend potions, even during rapid weather changes.
         if opts.endOnly then return done("Checking weather") end

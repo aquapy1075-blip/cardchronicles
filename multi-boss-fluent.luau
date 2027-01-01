@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.63"
+local SCRIPT_VERSION = "1.64"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1438,6 +1438,118 @@ end
         end
     })
 end
+do
+    local choose=(function()
+-- BEGIN NAUGHTY LIST
+-- The board owns unlocks and daily resets. Never infer a win from a fight start.
+return function(config, state, cooldown, now)
+    assert(state.ok and type(state.done)=="table" and type(state.out)=="table"
+        and type(state.back)=="table", "Board unavailable")
+    local first, escaped, waiting, caught, left=nil,nil,false,0,0
+    for _,entry in ipairs(config.Names) do
+        local id=entry.id
+        local done=state.done[id]
+        local daily=done and table.find(state.out,id) and not state.back[id]
+        if done then caught+=1 end
+        if daily then left+=1 end
+        if daily or (not done and config.PageOpen(entry.page,state.done)) then
+            if (cooldown[id] or 0)>now then waiting=true
+            elseif daily then escaped=escaped or entry
+            else first=first or entry end
+        end
+    end
+    return first or escaped, ("%d/%d caught | %d escaped"):format(caught,#config.Names,left),waiting
+end
+-- END NAUGHTY LIST
+    end)()
+    local toggle=eventTab:AddToggle("CCAutoNaughtyList",{Title="Auto Naughty List",Default=false,
+        Description="Fight unlocked targets, then daily escapees. Waits for a free battle slot."})
+    local summary=eventTab:AddParagraph({Title="Naughty List",Content="Off"})
+    local active,generation,nextAt,waiting=false,0,0,nil
+    local cooldown={}
+    local progress="Reading board"
+    local function report(msg)
+        if active and alive and not Kamio.Unloaded then summary:SetDesc(progress.." | "..msg) end
+    end
+    toggle:OnChanged(function(value)
+        active=value==true
+        generation+=1
+        nextAt=0
+        summary:SetDesc(if active then "Waiting for board" else "Off")
+    end)
+    local linked,listener
+    table.insert(cleanupTasks,function() if listener then listener:Disconnect() end end)
+    local function tick()
+        local now=os.clock()
+        if waiting then
+            if now<waiting.untilAt then return end
+            cooldown[waiting.id]=now+15
+            waiting=nil
+        end
+        if now<nextAt then return end
+        local epoch=generation
+        local folder=RS:FindFirstChild("SaveChristmas")
+        local module=RS.Shared:FindFirstChild("NaughtyListConfig")
+        local push=folder and folder:FindFirstChild("Push")
+        if not module or not push then nextAt=now+60; report("Event unavailable"); return end
+        local config=require(module)
+        local remote=folder:FindFirstChild(config.REMOTE)
+        if not remote or not config.IsOpen() then nextAt=now+60; report("Event closed"); return end
+        if linked~=push then
+            if listener then listener:Disconnect() end
+            linked=push
+            listener=push.OnClientEvent:Connect(function(topic,data)
+                if topic~="names" or not waiting or type(data)~="table" or type(data.won)~="boolean" then return end
+                local id=waiting.id
+                waiting=nil
+                cooldown[id]=os.clock()+(if data.won then 2 else 45)
+                nextAt=os.clock()+1
+                report(if data.won then "Won; refreshing board" else "Lost; trying other targets first")
+            end)
+        end
+        local function free()
+            return not (event.pending and event.pending.starting) and eventSlot()
+                and not (enabled and sealed.selected and os.clock()>=sealed.nextAt and not pending)
+        end
+        if not free() then nextAt=now+2; report("Waiting for battle slot"); return end
+        local state=remote:InvokeServer("state")
+        if not alive or Kamio.Unloaded or not active or generation~=epoch then return end
+        if not state or not state.ok or not state.open then nextAt=os.clock()+15; report("Board unavailable"); return end
+        local target,stats,paused=choose(config,state,cooldown,os.clock())
+        progress=stats
+        if not target then
+            nextAt=os.clock()+(if paused then 5 else 60)
+            report(if paused then "Retry cooldown" else "Board clear; waiting for reset")
+            return
+        end
+        if not free() then nextAt=os.clock()+2; report("Waiting for battle slot"); return end
+        local attempt={id=target.id,untilAt=os.clock()+180}
+        waiting=attempt
+        event.namesStarting=true
+        local ok,result=pcall(function() return remote:InvokeServer("fight",target.id) end)
+        event.namesStarting=false
+        if waiting~=attempt then return end
+        if not ok or type(result)~="table" then
+            report("Waiting for confirmation")
+        elseif not result.ok then
+            waiting=nil
+            nextAt=os.clock()+10
+            report("Retry: "..tostring(result.err or "Fight unavailable"))
+        else
+            report("Fighting "..target.card)
+        end
+    end
+    task.spawn(function()
+        while alive and not Kamio.Unloaded do
+            task.wait(1)
+            if alive and complete and active and not Kamio.Unloaded then
+                setthreadidentity(8)
+                local ok,err=pcall(tick)
+                if not ok then nextAt=os.clock()+15; report("Retry: "..tostring(err):sub(1,100)) end
+            end
+        end
+    end)
+end
 local eventOption = eventTab:AddToggle("CCAutoEventBoss", {
     Title="Auto Event Boss", Default=false,
     Description="Farm all three Elves to 101+ of each material, then summon and fight Krampus repeatedly. Independent of Auto Boss."
@@ -1917,7 +2029,7 @@ do
     local catalog = {
         {"Resurrected", 7.5}, {"Manga", 6.5}, {"Graveyard", 6}, {"Celestial's Domain", 5.5},
         {"Novel", 5}, {"Great Cataclysm", 4.5}, {"Nebula", 4}, {"Blizzard", 3.5},
-        {"Inferno", 3}, {"Sunshower", 2.75}, {"Blood Rain", 2.5}, {"Sandstorm", 2}, {"Rain", 1}, {"Clear", 0}
+        {"ENSHROUDING VEIL", 3.25}, {"Inferno", 3}, {"Sunshower", 2.75}, {"Blood Rain", 2.5}, {"Sandstorm", 2}, {"Rain", 1}, {"Clear", 0}
     }
     local function normalize(value)
         local key = tostring(value or "Clear"):lower():gsub("[^%w]", "")
@@ -1925,6 +2037,8 @@ do
     end
     weatherTools.normalize = normalize
     for _, row in ipairs(catalog) do weatherTools.rows[normalize(row[1])] = {name = row[1], tier = row[2]} end
+    local veil=weatherTools.rows.enshroudingveil
+    veil.luckMult,veil.luckBonusPct,veil.borderBonusPct=3,0,2.75
     pcall(function()
         if isfile(path) then
             for key, row in pairs(http:JSONDecode(readfile(path))) do
@@ -2126,7 +2240,7 @@ return function(ctx)
         if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
         if next(ends) then return done("Target reached â€¢ ending Infinite") end
-        if matched then return done("Target weather active • rolling paused") end
+        if matched then return done("Target weather active - rolling paused") end
         -- A weather notification can check Auto End immediately. Only the
         -- regular worker may spend potions, even during rapid weather changes.
         if opts.endOnly then return done("Checking weather") end
@@ -2711,8 +2825,18 @@ do
         return true
     end
     local function getState()
-        local state = packets.ExpeditionGetState:Fire()
-        assert(type(state) == "table" and type(state.active) == "table", "Could not read expedition state")
+        local state
+        for attempt=1,2 do
+            local ok,response=pcall(function() return packets.ExpeditionGetState:Fire() end)
+            if ok and type(response)=="table" and type(response.active)=="table" then
+                state=response
+                break
+            end
+            if attempt==1 then task.wait(2) end
+            if not alive or Kamio.Unloaded then return end
+        end
+        assert(state,"Could not read expedition state")
+        if not expedition.enabled then expedition.note="Off" end
         expedition.state = state
         expedition.syncedAt = os.clock()
         return state
@@ -2819,7 +2943,10 @@ do
             .. "\nConfirmed claims: " .. expedition.claimed .. " | Confirmed repeats: " .. expedition.restarted
             .. "\n" .. table.concat(lines, "\n") .. (if age then "\nServer sync: " .. math.floor(age) .. "s ago" else ""))
     end
-    toggle:OnChanged(function(value) expedition.enabled = value == true end)
+    toggle:OnChanged(function(value)
+        expedition.enabled = value == true
+        expedition.note = if expedition.enabled then "Waiting for server sync" else "Off"
+    end)
     weatherToggle:OnChanged(function(value) expedition.weatherOnly = value == true end)
     filters:OnChanged(function(value) expedition.weathers = table.clone(value) end)
     expedition.configure = function(arg)
@@ -7153,7 +7280,7 @@ end)
 -- The factory worker never owns the world/Sealed battle handle or cooldown clock.
 task.spawn(function()
     while alive and not Kamio.Unloaded do
-        if event.enabled and (not giftPickup.busy or event.pending) then
+        if event.enabled and not event.namesStarting and (not giftPickup.busy or event.pending) then
             setthreadidentity(8)
             local ok,err=pcall(event.tick)
             if not ok and alive and not Kamio.Unloaded then
@@ -7193,7 +7320,7 @@ local function tickRotation()
         return
     end
     if os.clock() - lastFinished < finishDelay then return end
-    if event.pending and event.pending.starting then return end
+    if event.namesStarting or (event.pending and event.pending.starting) then return end
     if not notifications.CanStartFight() then return end
     if rewards.IsOpen and rewards.IsOpen() then
         rewards.Close()
@@ -7210,7 +7337,7 @@ local function tickRotation()
         end
     end
     if not candidate then candidate = tryBossTicket() end
-    if event.pending and event.pending.starting then return end
+    if event.namesStarting or (event.pending and event.pending.starting) then return end
     if not candidate or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
     if os.clock() - lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
