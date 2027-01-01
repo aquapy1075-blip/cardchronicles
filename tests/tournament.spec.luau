@@ -459,11 +459,11 @@ lag.toggle:SetValue(true)
 lag:step(22)
 assert(lag.entries==1)
 local nextWeek=state()
-nextWeek.week=24
+nextWeek.week=25
 local fresh=fixture(nextWeek,f.saved)
 fresh.toggle:SetValue(true)
 fresh:step(12)
-assert(fresh.saved.week==24 and #fresh.saved.recent==0)
+assert(fresh.saved.week==25 and #fresh.saved.recent==0)
 local climb=fixture(state())
 climb.s.floor=302
 climb.board.rows[2]={rank=4,floor=302,userId=7}
@@ -476,4 +476,40 @@ tied.board.rows[2]={rank=3,floor=389,userId=7}
 tied.toggle:SetValue(true)
 tied:step(10)
 assert(tied.entries==1)
+local w=state()
+w.week,w.attackerCap,w.floor=24,4,599
+w.pool,w.supports={},{}
+for id,name in pairs({[1000000924]="Shining One",[1000000241]="Double seven",[1000000113]="False Archon",
+    [1000000917]="Guardian Of Secrets",[1000000039]="Celeb 17",[1000000070]="Japan's Defense"}) do
+    defs[id]={name=name,type="Attack"}
+    table.insert(w.pool,{id=id,atk=750,hp=1500})
+end
+for id,name in pairs({[1000000923]="Witch of Envy",[1000000011]="Raccoon",
+    [1000000910]="Calligraphy Brush",[1000000019]="Mysterious Elixir"}) do
+    defs[id]={name=name,type="Support"}
+    table.insert(w.supports,id)
+end
+w.draft.rows={{milestone=25,rerollsLeft=3,offers={{id="momentum"}}}}
+local season=fixture(w)
+season.board.rows[2]={rank=1,userId=7,floor=599}
+season.toggle:SetValue(true)
+season:step(10)
+assert(season.entries==1 and not season.picks)
+assert(table.concat(w.deck.attack,",")=="1000000924,1000000241,1000000113,1000000917")
+assert(table.concat(w.deck.support,",")=="1000000923,1000000011,1000000910,1000000019")
+season.show({week=24,milestone=50,offers={{id="momentum"}}})
+w.deckLocked=false
+w.deaths={{f=600,t=1,w={1,2,3,4,5}}}
+season:step(5)
+assert(season.entries==2 and w.deck.attack[1]==1000000924 and w.deck.attack[3]==1000000039)
+w.floor=600
+season.mode="free"
+season:step(5)
+assert(not season.resumes and not season.picks)
+w.deckLocked=false
+table.insert(w.deaths,{f=601,t=2,w={1,2,3,4,5}})
+season:step(5)
+assert(season.entries==2 and not season.picks)
+assert(season["Tournament status"].text:find("600 cleared"))
+print("PASS Week 24 Shining One, rank 1, variants, manual drafts and floor 600 stop")
 print("PASS Tournament: team selection, locked decks, stars, relic, drafts, learning, reload, top 2, rejection and lag")

@@ -6,7 +6,7 @@ return function(ctx)
     local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
         Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 2. Uses Evolution and spends unused stars on damage first. Never resets stars. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
+        Description="Week 24: Shining One to floor 600, manual drafts. Other weeks: top 2 with automatic drafts. Evolution only. Never resets stars."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
@@ -93,6 +93,11 @@ return function(ctx)
     -- The live popup can omit blocked options' reasons. Prefer the latest
     -- server row for each milestone, including after rerolls and rejections.
     local function draftRows(s)
+        if P.floorTarget(s) then
+            liveOffer=nil
+            upgrades:SetDesc("Manual drafts • No automatic picks or rerolls")
+            return {}
+        end
         local rows=table.clone((s.draft or {}).rows or {})
         local lines={}
         for _,row in ipairs(rows) do
@@ -182,7 +187,10 @@ return function(ctx)
             boardTime,rankChecked=ctx.now(),true
         end
         local goal=""
-        if cut and (not rank or rank>P.targetRank) then
+        local target=P.floorTarget(s)
+        if target then
+            goal=("\nTarget floor %d • %d more to clear"):format(target,math.max(0,target-(s.floor or 0)))
+        elseif cut and (not rank or rank>P.targetRank) then
             goal=("\nTarget floor %d • %d more to clear"):format(cut+1,math.max(0,cut+1-(s.floor or 0)))
         end
         progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n2nd place: %s • Attempts: %d")
@@ -210,11 +218,11 @@ return function(ctx)
         if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
         lastFloor=s.floor
         if mode=="running" then
-            note(if rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            note(if not P.floorTarget(s) and rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
             return 3
         end
         if mode=="full" then note("Waiting for a free battle slot"); return 3 end
-        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
+        if not P.floorTarget(s) and rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
         -- Allow transitions, a delayed first wave and server-side draft settlement.
         -- When the renderer cannot identify a fight, require a longer stall.
@@ -245,6 +253,11 @@ return function(ctx)
             displayResults()
             rankChecked=false
         end
+        local target=P.floorTarget(s)
+        if target and math.max(s.floor or 0,s.bestFloor or 0)>=target then
+            note("Floor "..target.." cleared • No more entries")
+            return 30
+        end
         if result=="waiting" then
             unconfirmed+=1
             if unconfirmed>=6 then
@@ -258,7 +271,7 @@ return function(ctx)
         if s.deckLocked then return continueRun(s,rows) end
         quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
-        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
+        if not target and rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
         if not defs then defs,axis=ctx.cards() end

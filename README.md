@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.60** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.61** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -19,6 +19,8 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 **Infinite history** shows the latest five runs and can expand to twenty. It records end time in UTC+7, elapsed time, ending floor, weather, potion reservations and whether the run ended in a loss, manually or automatically. A run first seen above floor 1 shows the tracked portion only. The file is `CardChronicles/MultiBoss/<userId>/infinite-history.json` in the executor workspace.
 
 ### Auto Tournament
+
+**Week 24** overrides the usual team and placement rules. Auto Tournament keeps climbing at rank 1 and stops requesting entries or resumes once floor 600 is cleared. A battle already running may continue. All draft picks and rerolls are manual. The starting pairs are Shining One with Witch of Envy, Double seven with Raccoon, False Archon with Calligraphy Brush and Guardian Of Secrets with Mysterious Elixir. After losses the planner can rotate Celeb 17 and Japan's Defense into the back line. Shining One stays first. The remaining team and draft strategies below apply to other weeks.
 
 **Core team** is on by default. Enable **Auto Tournament** to start. A locked run keeps its current team. On a fresh entry with all ten cards available and five slots, the planner starts each new wave with these pairs.
 

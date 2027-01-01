@@ -1,6 +1,9 @@
 -- Tournament decisions only. Uses the weekly pool, not the account inventory.
 local P = {}
 P.targetRank=2
+function P.floorTarget(s)
+    if tonumber(s.week)==24 then return 600 end
+end
 local rating = {
     ["Hamon Practitioners"]=325, ["The Last Vampire"]=348, ["Grim Reaper"]=315,
     ["The Miracle"]=275, ["Star Of Ruin"]=327, ["Star Swordsmasters"]=279,
@@ -823,12 +826,12 @@ local coreSlots={{3},{1,3},{1,3,5},{1,2,3,5},{1,2,3,4,5}}
 
 -- Compare only teams rebuilt from the current pool. Old strategies and unavailable
 -- cards must never re-enter through a saved close loss.
-local function coreResults(history,floor)
+local function coreResults(history,floor,mode)
     local results={}
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=floor or h.gain~=0 then break end
-        if h.name~="Core" or not h.key then continue end
+        if h.name~=(mode or "Core") or not h.key then continue end
         local r=results[h.key] or {count=0,limit=1,peak=0,sum=0,reports=0,last=i}
         results[h.key]=r
         r.count+=1
@@ -1003,10 +1006,49 @@ local function corePlan(s,cards,supports,cap,history,match)
     return best
 end
 
+-- Week 24: preserve the opening carry and change one supporting pair at a time.
+local function shiningPlan(cards,supports,history,floor)
+    local available,gear={},{}
+    for _,v in ipairs(cards) do available[v.name]=v end
+    for _,v in ipairs(supports) do gear[v.name]=v.id end
+    local results=coreResults(history,floor,"Shining")
+    local shield={"Double seven","Raccoon"}
+    local heal={"False Archon","Calligraphy Brush"}
+    local guard={"Guardian Of Secrets","Mysterious Elixir"}
+    local buff={"Celeb 17","Raccoon"}
+    local best,high=nil,-math.huge
+    local function try(a,b,c,reason)
+        local p=makePairs("Shining",{{"Shining One","Witch of Envy"},a,b,c},available,gear)
+        if not p then return end
+        local r=results[p.key]
+        local score=1
+        if r then
+            score=(r.peak+r.sum/math.max(1,r.reports))/2
+            if r.count<r.limit then score+=2
+            else score-=0.08*r.count+0.01*r.last end
+        end
+        if score>high then
+            p.comparison=reason
+            best,high=p,score
+        end
+    end
+    try(shield,heal,guard,"Opening shield, healing and fatal hit protection")
+    try(shield,{"Celeb 17","Calligraphy Brush"},guard,"Opening shield and team stat boost")
+    try(buff,heal,guard,"Team stat boost and healing")
+    try(shield,heal,{"Celeb 17","Mysterious Elixir"},"Opening shield and bonus HP")
+    try(shield,{"Japan's Defense","Calligraphy Brush"},guard,"Share incoming damage")
+    try(buff,{"Japan's Defense","Calligraphy Brush"},guard,"Boost stats and share damage")
+    return best
+end
+
 local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
+    if P.floorTarget(s) then
+        if cap~=4 then return end
+        return shiningPlan(cards,supports,history,s.floor)
+    end
     local shining=match and match.enemies and match.enemies["Shining One"]
     if not s.deckLocked and cap==5 and shining and shining.position==4 and match.size==5 then
         local tried={}

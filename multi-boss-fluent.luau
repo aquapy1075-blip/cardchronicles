@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.60"
+local SCRIPT_VERSION = "1.61"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -4349,6 +4349,9 @@ end
 -- Tournament decisions only. Uses the weekly pool, not the account inventory.
 local P = {}
 P.targetRank=2
+function P.floorTarget(s)
+    if tonumber(s.week)==24 then return 600 end
+end
 local rating = {
     ["Hamon Practitioners"]=325, ["The Last Vampire"]=348, ["Grim Reaper"]=315,
     ["The Miracle"]=275, ["Star Of Ruin"]=327, ["Star Swordsmasters"]=279,
@@ -5171,12 +5174,12 @@ local coreSlots={{3},{1,3},{1,3,5},{1,2,3,5},{1,2,3,4,5}}
 
 -- Compare only teams rebuilt from the current pool. Old strategies and unavailable
 -- cards must never re-enter through a saved close loss.
-local function coreResults(history,floor)
+local function coreResults(history,floor,mode)
     local results={}
     for i=#history,1,-1 do
         local h=history[i]
         if h.finish~=floor or h.gain~=0 then break end
-        if h.name~="Core" or not h.key then continue end
+        if h.name~=(mode or "Core") or not h.key then continue end
         local r=results[h.key] or {count=0,limit=1,peak=0,sum=0,reports=0,last=i}
         results[h.key]=r
         r.count+=1
@@ -5351,10 +5354,49 @@ local function corePlan(s,cards,supports,cap,history,match)
     return best
 end
 
+-- Week 24: preserve the opening carry and change one supporting pair at a time.
+local function shiningPlan(cards,supports,history,floor)
+    local available,gear={},{}
+    for _,v in ipairs(cards) do available[v.name]=v end
+    for _,v in ipairs(supports) do gear[v.name]=v.id end
+    local results=coreResults(history,floor,"Shining")
+    local shield={"Double seven","Raccoon"}
+    local heal={"False Archon","Calligraphy Brush"}
+    local guard={"Guardian Of Secrets","Mysterious Elixir"}
+    local buff={"Celeb 17","Raccoon"}
+    local best,high=nil,-math.huge
+    local function try(a,b,c,reason)
+        local p=makePairs("Shining",{{"Shining One","Witch of Envy"},a,b,c},available,gear)
+        if not p then return end
+        local r=results[p.key]
+        local score=1
+        if r then
+            score=(r.peak+r.sum/math.max(1,r.reports))/2
+            if r.count<r.limit then score+=2
+            else score-=0.08*r.count+0.01*r.last end
+        end
+        if score>high then
+            p.comparison=reason
+            best,high=p,score
+        end
+    end
+    try(shield,heal,guard,"Opening shield, healing and fatal hit protection")
+    try(shield,{"Celeb 17","Calligraphy Brush"},guard,"Opening shield and team stat boost")
+    try(buff,heal,guard,"Team stat boost and healing")
+    try(shield,heal,{"Celeb 17","Mysterious Elixir"},"Opening shield and bonus HP")
+    try(shield,{"Japan's Defense","Calligraphy Brush"},guard,"Share incoming damage")
+    try(buff,{"Japan's Defense","Calligraphy Brush"},guard,"Boost stats and share damage")
+    return best
+end
+
 local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
     local cards,supports=pool(s,defs,base,axis)
+    if P.floorTarget(s) then
+        if cap~=4 then return end
+        return shiningPlan(cards,supports,history,s.floor)
+    end
     local shining=match and match.enemies and match.enemies["Shining One"]
     if not s.deckLocked and cap==5 and shining and shining.position==4 and match.size==5 then
         local tried={}
@@ -5751,7 +5793,7 @@ return function(ctx)
     local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
         Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Climb to top 2. Uses Evolution and spends unused stars on damage first. Never resets stars. Uses draft rerolls, including replacing weak picks. Off stops new actions."})
+        Description="Week 24: Shining One to floor 600, manual drafts. Other weeks: top 2 with automatic drafts. Evolution only. Never resets stars."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
@@ -5838,6 +5880,11 @@ return function(ctx)
     -- The live popup can omit blocked options' reasons. Prefer the latest
     -- server row for each milestone, including after rerolls and rejections.
     local function draftRows(s)
+        if P.floorTarget(s) then
+            liveOffer=nil
+            upgrades:SetDesc("Manual drafts • No automatic picks or rerolls")
+            return {}
+        end
         local rows=table.clone((s.draft or {}).rows or {})
         local lines={}
         for _,row in ipairs(rows) do
@@ -5927,7 +5974,10 @@ return function(ctx)
             boardTime,rankChecked=ctx.now(),true
         end
         local goal=""
-        if cut and (not rank or rank>P.targetRank) then
+        local target=P.floorTarget(s)
+        if target then
+            goal=("\nTarget floor %d • %d more to clear"):format(target,math.max(0,target-(s.floor or 0)))
+        elseif cut and (not rank or rank>P.targetRank) then
             goal=("\nTarget floor %d • %d more to clear"):format(cut+1,math.max(0,cut+1-(s.floor or 0)))
         end
         progress:SetDesc(("Week %s • Group %s • %s\nFloor %d  |  Best %d  |  Rank %s\n2nd place: %s • Attempts: %d")
@@ -5955,11 +6005,11 @@ return function(ctx)
         if mode=="running" or mode=="full" or lastFloor~=s.floor then quietSince=nil end
         lastFloor=s.floor
         if mode=="running" then
-            note(if rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
+            note(if not P.floorTarget(s) and rank and rank<=P.targetRank then "Top 2 reached • finishing the current run" else "Fighting • Floor "..(s.floor+1))
             return 3
         end
         if mode=="full" then note("Waiting for a free battle slot"); return 3 end
-        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
+        if not P.floorTarget(s) and rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.ready or not s.submitOpen then note("Waiting for Tournament entry"); return 6 end
         -- Allow transitions, a delayed first wave and server-side draft settlement.
         -- When the renderer cannot identify a fight, require a longer stall.
@@ -5990,6 +6040,11 @@ return function(ctx)
             displayResults()
             rankChecked=false
         end
+        local target=P.floorTarget(s)
+        if target and math.max(s.floor or 0,s.bestFloor or 0)>=target then
+            note("Floor "..target.." cleared • No more entries")
+            return 30
+        end
         if result=="waiting" then
             unconfirmed+=1
             if unconfirmed>=6 then
@@ -6003,7 +6058,7 @@ return function(ctx)
         if s.deckLocked then return continueRun(s,rows) end
         quietSince,lastFloor,resumeAfter=nil,nil,0
         if not standings(s) or not live() then return 8 end
-        if rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
+        if not target and rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
         if not defs then defs,axis=ctx.cards() end
@@ -6593,6 +6648,11 @@ control.OnInvoke = function(action, arg)
         return true
     end
     if action == "enable_event" then eventOption:SetValue(arg == true); return true end
+    if action == "enable_tournament" and type(arg)=="boolean" then
+        Kamio.Options.CCAutoTournament:SetValue(arg)
+        return Kamio.Options.CCAutoTournament.Value
+    end
+    if action == "tournament_enabled" then return Kamio.Options.CCAutoTournament.Value end
     if action == "hide_rewards" then hideRewardsOption:SetValue(arg == true); return true end
     if action == "hide_battle" then hideBattleOption:SetValue(arg == true); return true end
     if action == "configure_esp" and type(arg) == "table" then
