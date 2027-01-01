@@ -78,13 +78,28 @@ f.key="clear"
 f:step()
 assert(f.calls[4]==4 and f.cache[1].used==4)
 
+local independent=make()
+independent.opts.enabled=false
+independent.opts.start="12000"
+independent.opts.minFloor=13000
+independent.states[1]=inf(11999,"before")
+assert(not next((independent:step())) and #independent.calls==0)
+independent.states[1]=inf(12000,"ready")
+assert(not next((independent:step())) and independent.calls[1]==4)
+independent:ack()
+independent.key="manga"
+assert(not next((independent:step(8))) and #independent.calls==1)
+independent.opts.enabled=true
+assert(not next((independent:step())) and #independent.calls==1)
+independent.states[1]=inf(13000,"end")
+assert(independent:step()[1])
 local g=make()
 g.states[1]={fightId="boss",floor=500}
 g:step()
 g.states[2]=inf(101,"inf")
-g.opts.enabled=false
+g.opts.roll=false
 g:step()
-g.opts.enabled=true
+g.opts.roll=true
 g.valid=false
 g:step()
 g.valid=true
@@ -134,7 +149,7 @@ h:step(20)
 h:reload()
 h:step(60)
 assert(#h.calls==1)
-h.opts.enabled=false
+h.opts.roll=false
 h:ack()
 h:step()
 assert(#h.calls==1)

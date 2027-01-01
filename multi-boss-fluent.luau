@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.62"
+local SCRIPT_VERSION = "1.63"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -1959,7 +1959,29 @@ do
     local endOption = weatherTab:AddToggle("CCInfiniteAutoEnd", {
         Title = "Auto end Infinite", Description = "End only Infinite slots when selected weather is active and the current floor reaches the minimum.", Default = false
     })
-    endOption:OnChanged(function(value) infiniteTools.enabled = value == true end)
+    function infiniteTools.audit(event)
+        local ok,err=pcall(function()
+            local folder="CardChronicles/MultiBoss/"..player.UserId
+            for _,dir in ipairs({"CardChronicles","CardChronicles/MultiBoss",folder}) do
+                if not isfolder(dir) then makefolder(dir) end
+            end
+            local path=folder.."/infinite-toggle.log"
+            local old=if isfile(path) then readfile(path) else ""
+            if #old>32000 then old=old:sub(-24000):gsub("^[^\n]*\n","") end
+            local slot=infiniteTools.slots[1]
+            local line=("%s v%s %s | end=%s min=%s floor=%s weather=%s"):format(
+                os.date("!%Y-%m-%dT%H:%M:%SZ"),SCRIPT_VERSION,event,tostring(infiniteTools.enabled),
+                tostring(infiniteTools.minFloor),tostring(slot and slot.floor),tostring(infiniteTools.weather))
+            writefile(path,old..line.."\n")
+        end)
+        if not ok then warn("[CC Infinite audit] "..tostring(err)) end
+    end
+    endOption:OnChanged(function(value)
+        local before=infiniteTools.enabled
+        infiniteTools.enabled = value == true
+        infiniteTools.audit(("Auto end %s -> %s (%s)"):format(tostring(before),tostring(value),
+            infiniteTools.configSource or (complete and "toggle callback" or "initialization")))
+    end)
     local minFloorOption = weatherTab:AddInput("CCInfiniteMinFloor", {
         Title = "Minimum floor to end", Default = "100", Numeric = true, Finished = true
     })
@@ -1987,7 +2009,7 @@ do
     end
     local rollToggle=weatherTab:AddToggle("CCInfiniteAutoRoll",{
         Title="Auto roll weather",Default=false,
-        Description="Requires Auto end Infinite. At the roll floor, switch to the targets below. Uses Weather Potions for the entire server."})
+        Description="Uses server-wide Weather Potions even with Auto end OFF. Pauses on target weather. Only Auto end can end the run."})
     local rollFloor=weatherTab:AddInput("CCInfiniteRollFloor",{
         Title="Start rolling at floor",Default="100",Numeric=true,Finished=true})
     local rollBatch=weatherTab:AddInput("CCInfiniteRollBatch",{
@@ -1995,7 +2017,7 @@ do
     local rollMax=weatherTab:AddInput("CCInfiniteRollMax",{
         Title="Max pots per Infinite run (0 = no spending)",Default="0",Numeric=true,Finished=true})
     local rollTargets=weatherTab:AddDropdown("CCInfiniteRollWeathers",{
-        Title="Roll and end in weather",Values=values(),Multi=true,Default={}})
+        Title="Roll targets (also used by Auto end from roll floor)",Values=values(),Multi=true,Default={}})
     rollTargets._ccOrder=table.concat(values(),"\n")
     table.insert(weatherTools.dropdowns,rollTargets)
     local rollSummary=weatherTab:AddParagraph({Title="Weather roll status",Content="Off"})
@@ -2058,7 +2080,8 @@ return function(ctx)
         local start=number(opts.start,1,1e12)
         local batch=number(opts.batch,1,1e12)
         local max=number(opts.max,1,1e12)
-        local rolling=opts.enabled and opts.roll
+        local rolling=opts.roll
+        local matched=false
         local waiting
         local balance
         if rolling then balance=ctx.stock() end
@@ -2085,9 +2108,10 @@ return function(ctx)
             if rolling then
                 table.insert(lines,("Slot %d • %d / %s pots reserved this run"):format(slot,r.used,max or "—"))
             end
-            if key=="unknown" or not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
+            if key=="unknown" or (rolling and not start) then continue end
             if selected(if late then opts.targets else opts.early,key) then
-                ends[slot]=true
+                if late then matched=true end
+                if opts.enabled and floor>=opts.minFloor then ends[slot]=true end
             elseif late then
                 table.insert(eligible,slot)
             end
@@ -2101,8 +2125,8 @@ return function(ctx)
         end
         if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
-        if not opts.enabled then return done("Enable Auto end Infinite first") end
         if next(ends) then return done("Target reached • ending Infinite") end
+        if matched then return done("Target weather active � rolling paused") end
         -- A weather notification can check Auto End immediately. Only the
         -- regular worker may spend potions, even during rapid weather changes.
         if opts.endOnly then return done("Checking weather") end
@@ -2110,7 +2134,7 @@ return function(ctx)
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
         if not batch then return done("Enter a positive whole number of pots per roll") end
         if not max then return done("Set a positive max per run to spend pots") end
-        if #eligible==0 then return done("Waiting for Infinite floor "..math.max(opts.minFloor,start)) end
+        if #eligible==0 then return done("Waiting for Infinite floor "..start) end
         if waiting then return done(waiting) end
         if not balance or balance<1 then return done("No Weather Potions available or inventory not ready") end
         for _,slot in ipairs(eligible) do
@@ -2219,7 +2243,7 @@ end
         end,
         current=function(slot,state)
             local now=rendererStates()[slot]
-            return alive and complete and not Kamio.Unloaded and infiniteTools.enabled and rollToggle.Value
+            return alive and complete and not Kamio.Unloaded and rollToggle.Value
                 and now==state and now.isInfiniteMode and not now.endRequested and fightRenderer.HasFight(slot)
         end,
         send=function(amount)
@@ -2424,7 +2448,7 @@ end
         infiniteTools.slots = slots
         local ends,report=rollUpdate({
             enabled=complete and infiniteTools.enabled,minFloor=infiniteTools.minFloor,early=infiniteTools.weathers,
-            roll=rollToggle.Value,start=rollFloor.Value,batch=rollBatch.Value,max=rollMax.Value,targets=rollTargets.Value,
+            roll=complete and rollToggle.Value,start=rollFloor.Value,batch=rollBatch.Value,max=rollMax.Value,targets=rollTargets.Value,
             endOnly=endOnly,
         },active)
         if not endOnly or next(ends) then rollSummary:SetDesc(report) end
@@ -6216,9 +6240,9 @@ local configOK, configError = pcall(function()
                 writefile(self.Folder .. "/potential-paused.json", game:GetService("HttpService"):JSONEncode({objects = paused}))
             end
         end
-        return self:ApplyObjects(decoded.objects)
+        return self:ApplyObjects(decoded.objects,name)
     end
-    function saveManager:ApplyObjects(objects)
+    function saveManager:ApplyObjects(objects,source)
         local function priority(option)
             -- Legacy Elf and Krampus switches must never enable the new spending loop.
             if option.idx == "CCAutoKrampus" or (type(option.idx) == "string" and option.idx:match("^CCBoss_Event_")) then return 0 end
@@ -6239,7 +6263,12 @@ local configOK, configError = pcall(function()
                     if option.idx == "CCDungeonBossLevel" and (tonumber(option.value) or 0) > 4 then
                         option.value = "4"
                     end
-                    local loaded, err = pcall(parser.Load, option.idx, option)
+                    if option.idx=="CCInfiniteAutoEnd" and infiniteTools.audit then
+                    infiniteTools.configSource="config "..tostring(source or "import"):sub(1,64)
+                    infiniteTools.audit(infiniteTools.configSource.." requested="..tostring(option.value))
+                end
+                local loaded, err = pcall(parser.Load, option.idx, option)
+                infiniteTools.configSource=nil
                     if not loaded then return false, "Could not load " .. tostring(option.idx) .. ": " .. tostring(err) end
                 end
             end
@@ -6432,6 +6461,10 @@ local function saveChangedConfig()
     local snapshot = configSnapshot()
     if snapshot == savedSnapshot then return end
     local ok, err = saveManager:Save("__autosave")
+    if infiniteTools.audit and (not ok or infiniteTools.lastSavedEnd~=infiniteTools.enabled) then
+        infiniteTools.audit(if ok then "autosave succeeded" else "autosave failed")
+        if ok then infiniteTools.lastSavedEnd=infiniteTools.enabled end
+    end
     if ok then
         savedSnapshot = snapshot
         autoSaveStatus:SetDesc("Saved automatically for " .. player.Name .. ". Restores on next execution.")
@@ -7247,6 +7280,7 @@ end)
 Kamio:Notify({Title = "Card Chronicles", Content = "Loaded v" .. SCRIPT_VERSION .. ". Tap CC to toggle the menu. Drag to move it. Keyboard: Right Ctrl.", Duration = 6})
 end)
 complete=true
+if infiniteTools.audit then infiniteTools.audit("startup complete") end
 if not initialized and not Kamio.Unloaded then
     local message="Setup failed at "..phase..": "..tostring(startupError):sub(1,220)
     startupReport(message)

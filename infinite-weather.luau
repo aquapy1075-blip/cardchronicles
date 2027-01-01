@@ -55,7 +55,8 @@ return function(ctx)
         local start=number(opts.start,1,1e12)
         local batch=number(opts.batch,1,1e12)
         local max=number(opts.max,1,1e12)
-        local rolling=opts.enabled and opts.roll
+        local rolling=opts.roll
+        local matched=false
         local waiting
         local balance
         if rolling then balance=ctx.stock() end
@@ -82,9 +83,10 @@ return function(ctx)
             if rolling then
                 table.insert(lines,("Slot %d • %d / %s pots reserved this run"):format(slot,r.used,max or "—"))
             end
-            if key=="unknown" or not opts.enabled or floor<opts.minFloor or (rolling and not start) then continue end
+            if key=="unknown" or (rolling and not start) then continue end
             if selected(if late then opts.targets else opts.early,key) then
-                ends[slot]=true
+                if late then matched=true end
+                if opts.enabled and floor>=opts.minFloor then ends[slot]=true end
             elseif late then
                 table.insert(eligible,slot)
             end
@@ -98,8 +100,8 @@ return function(ctx)
         end
         if key=="unknown" then return done("Waiting for weather sync") end
         if not opts.roll then return done("Off") end
-        if not opts.enabled then return done("Enable Auto end Infinite first") end
         if next(ends) then return done("Target reached • ending Infinite") end
+        if matched then return done("Target weather active � rolling paused") end
         -- A weather notification can check Auto End immediately. Only the
         -- regular worker may spend potions, even during rapid weather changes.
         if opts.endOnly then return done("Checking weather") end
@@ -107,7 +109,7 @@ return function(ctx)
         if not next(opts.targets or {}) then return done("Select at least one roll target") end
         if not batch then return done("Enter a positive whole number of pots per roll") end
         if not max then return done("Set a positive max per run to spend pots") end
-        if #eligible==0 then return done("Waiting for Infinite floor "..math.max(opts.minFloor,start)) end
+        if #eligible==0 then return done("Waiting for Infinite floor "..start) end
         if waiting then return done(waiting) end
         if not balance or balance<1 then return done("No Weather Potions available or inventory not ready") end
         for _,slot in ipairs(eligible) do
