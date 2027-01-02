@@ -214,14 +214,16 @@ return function(player, version)
         local query=search.Text:lower()
         for _,page in ipairs(window.pages) do
             local match=false
+            if page.filterRows then page.filterRows(if page.rows==activeRows then query else "") end
             for _,row in ipairs(page.rows) do
-                row.frame.Visible=page.rows==activeRows and (query=="" or row.index:find(query,1,true)~=nil)
+                row.frame.Visible=page.rows==activeRows and not row.filteredOut and (row.pinned or query=="" or row.index:find(query,1,true)~=nil)
                 match=match or row.frame.Visible
             end
             page.empty.Visible=page.rows==activeRows and not match
             page.empty.Text=if query~="" then "No matching controls" else window.startupMessage or "Loading controls..."
         end
     end
+    window.RefreshRows=refresh
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
     function window:SelectTab(index)
         local page=self.pages[index]
@@ -300,7 +302,7 @@ return function(player, version)
     local function option(page,id,info,kind)
         local obj,head,caption=row(page,info)
         obj.Type,obj.Value=kind,info.Default
-        ui.Options[id]=obj
+        if id~=nil then ui.Options[id]=obj end
         function obj:OnChanged(fn)
             self.listener=fn
             fn(self.Value)

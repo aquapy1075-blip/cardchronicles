@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.70"
+local SCRIPT_VERSION = "1.71"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -246,14 +246,16 @@ return function(player, version)
         local query=search.Text:lower()
         for _,page in ipairs(window.pages) do
             local match=false
+            if page.filterRows then page.filterRows(if page.rows==activeRows then query else "") end
             for _,row in ipairs(page.rows) do
-                row.frame.Visible=page.rows==activeRows and (query=="" or row.index:find(query,1,true)~=nil)
+                row.frame.Visible=page.rows==activeRows and not row.filteredOut and (row.pinned or query=="" or row.index:find(query,1,true)~=nil)
                 match=match or row.frame.Visible
             end
             page.empty.Visible=page.rows==activeRows and not match
             page.empty.Text=if query~="" then "No matching controls" else window.startupMessage or "Loading controls..."
         end
     end
+    window.RefreshRows=refresh
     search:GetPropertyChangedSignal("Text"):Connect(refresh)
     function window:SelectTab(index)
         local page=self.pages[index]
@@ -332,7 +334,7 @@ return function(player, version)
     local function option(page,id,info,kind)
         local obj,head,caption=row(page,info)
         obj.Type,obj.Value=kind,info.Default
-        ui.Options[id]=obj
+        if id~=nil then ui.Options[id]=obj end
         function obj:OnChanged(fn)
             self.listener=fn
             fn(self.Value)
@@ -1609,30 +1611,122 @@ for index, row in ipairs(rows) do
     if not alive or Kamio.Unloaded then return end
     row.selected, row.border, row.nextAt, row.note = false, "Base", 0, ""
     row.cooldownUntil, row.cooldownKnown = 0, false
-    local section = (if row.elf then eventTab else bossesTab):AddSection(if row.mini then "Mini Boss | "..row.name else row.name)
-    local toggle
-    if row.elf then
-        event.elves[row.elf] = row
-    else
-        toggle = section:AddToggle("CCBoss_" .. row.folder, {Title="Fight "..row.name, Default=false})
-        toggle:OnChanged(function(value)
-            row.selected = value == true
-            row.nextAt = 0
-        end)
-    end
-    local dropdown = section:AddDropdown("CCBorder_" .. row.folder, {
-        Title = "Border", Values = if row.elf then {"Base", "Gold", "Magmatic", "Abyssal"} else borders, Multi = false, Default = 1
+    if not row.elf then continue end
+    local section=eventTab:AddSection(row.name)
+    event.elves[row.elf]=row
+    row.cooldownKnown=true
+    local dropdown=section:AddDropdown("CCBorder_"..row.folder,{
+        Title="Border",Values={"Base","Gold","Magmatic","Abyssal"},Multi=false,Default=1
     })
     dropdown:OnChanged(function(value)
-        row.border = value
-        row.nextAt, row.note = 0, ""
+        row.border=value
+        row.nextAt,row.note=0,""
     end)
-    if row.elf then
-        row.cooldownKnown = true
-        section:AddParagraph({Title = "Material", Content = row.part})
+    section:AddParagraph({Title="Material",Content=row.part})
+    row.cooldownLabel=section:AddParagraph({Title="Availability",Content="Ready when the event and this border are unlocked."})
+    optionsByFolder[row.folder]={dropdown=dropdown,index=index}
+end
+do
+    local setup=(function()
+-- BEGIN BOSS PICKER
+-- Keep display order independent of the round-robin cursor.
+return function(tab,window,rows,borders,options)
+    local maps={"All Maps"}
+    local groups={}
+    for _,pair in ipairs({
+        {"Meliodas","Fairy King Forest"},{"Whitebeard","Marineford"},{"Zeref","Tavern"},
+        {"Geto","Jujutsu High"},{"Aizen","Wandenreich"},{"GuyCrimson","Tempest Federation"},
+    }) do
+        table.insert(maps,pair[2])
+        groups[pair[1]]={name=pair[2],members={}}
     end
-    row.cooldownLabel = section:AddParagraph({Title = if row.elf then "Availability" else "Cooldown", Content = if row.elf then "Ready when the event and this border are unlocked." else "Unknown - open this boss in the game or attempt a fight."})
-    optionsByFolder[row.folder] = {toggle = toggle, dropdown = dropdown, index = index}
+    for i,row in ipairs(rows) do
+        if row.elf then continue end
+        local group=groups[row.mini or row.folder]
+        local kind=if row.mini then "Mini Boss" else "World Boss"
+        local entry={row=row,kind=kind,index=i,search=(group.name.." "..kind.." "..row.name.." border cooldown"):lower()}
+        if row.mini then table.insert(group.members,entry) else table.insert(group.members,1,entry) end
+    end
+    local map=tab:AddDropdown("CCBossMapFilter",{Title="Map",Values=maps,Default=1})
+    local kind=tab:AddDropdown("CCBossTypeFilter",{Title="Boss type",Values={"All Types","World Boss","Mini Boss"},Default=1})
+    local visible={}
+    local function selectAll(on)
+        for _,entry in ipairs(visible) do
+            local toggle=entry.toggle
+            if toggle.Value~=on then toggle:SetValue(on) end
+        end
+    end
+    tab:AddButton({Title="Select all",Callback=function() selectAll(true) end})
+    tab:AddButton({Title="Deselect all",Callback=function() selectAll(false) end})
+    -- A transient action, never a setting that can replay during config restore.
+    local quick=tab:AddDropdown(nil,{Title="Set border for all shown",Values=borders})
+    quick:OnChanged(function(value)
+        if not table.find(borders,value) then return end
+        for _,entry in ipairs(visible) do
+            if entry.dropdown.Value~=value then entry.dropdown:SetValue(value) end
+        end
+        quick:SetValue(nil)
+    end)
+    local summary=tab:AddParagraph({Title="Selection"})
+    local total=0
+    local function counts()
+        local selected,all=0,0
+        for _,entry in ipairs(visible) do if entry.row.selected then selected+=1 end end
+        for _,row in ipairs(rows) do if not row.elf and row.selected then all+=1 end end
+        summary:SetDesc(("Selected: %d/%d shown   |   %d/%d total\nBulk changes affect shown bosses only. Hidden selections stay active."):format(selected,#visible,all,total))
+    end
+    for _,item in ipairs(tab.rows) do item.pinned=true end
+    for _,world in ipairs(rows) do
+        if world.mini or world.elf then continue end
+        local group=groups[world.folder]
+        local section=tab:AddSection(group.name)
+        group.header=tab.rows[#tab.rows]
+        group.header.pinned=true
+        for _,entry in ipairs(group.members) do
+            local row=entry.row
+            total+=1
+            local toggle=section:AddToggle("CCBoss_"..row.folder,{Title=entry.kind.." | "..row.name,Default=false})
+            local dropdown=section:AddDropdown("CCBorder_"..row.folder,{Title="Border",Values=borders,Default=1})
+            toggle.pinned,dropdown.pinned=true,true
+            entry.toggle,entry.dropdown=toggle,dropdown
+            row.cooldownLabel=toggle
+            options[row.folder]={toggle=toggle,dropdown=dropdown,index=entry.index}
+            toggle:OnChanged(function(value)
+                row.selected=value==true
+                row.nextAt=0
+                counts()
+            end)
+            dropdown:OnChanged(function(value)
+                row.border=value
+                row.nextAt,row.note=0,""
+            end)
+        end
+    end
+    tab.filterRows=function(query)
+        table.clear(visible)
+        for _,group in pairs(groups) do
+            if not group.header then continue end
+            local showMap=map.Value=="All Maps" or map.Value==group.name
+            group.header.filteredOut=true
+            for _,entry in ipairs(group.members) do
+                local show=showMap and (kind.Value=="All Types" or kind.Value==entry.kind)
+                    and (query=="" or entry.search:find(query,1,true)~=nil)
+                entry.toggle.filteredOut,entry.dropdown.filteredOut=not show,not show
+                if show then
+                    group.header.filteredOut=false
+                    table.insert(visible,entry)
+                end
+            end
+        end
+        counts()
+    end
+    local function refresh() window:RefreshRows() end
+    map:OnChanged(refresh)
+    kind:OnChanged(refresh)
+end
+-- END BOSS PICKER
+    end)()
+    setup(bossesTab,window,rows,borders,optionsByFolder)
 end
 
 local function formatTime(seconds)
