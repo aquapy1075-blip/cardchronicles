@@ -2,9 +2,11 @@
 
 ## Multi Boss + Gift ESP
 
-**1.68** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.69** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
+
+In **Boss / Border**, select individual **Mini Boss** entries and borders. Turn on **Auto Boss** to rotate them with world bosses. Sealed takes priority. Mini Bosses do not require Evo Quest or weather, and never spend cooldown tickets.
 
 Open `multi-boss-fluent.luau` in your executor and execute it after the game finishes loading.
 

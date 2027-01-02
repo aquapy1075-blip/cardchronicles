@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.68"
+local SCRIPT_VERSION = "1.69"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -527,6 +527,24 @@ local rows = {
     {folder = "Event_mare", name = "Serial Killer Elf", elf = "mare", part = "Ribbon Spools"},
     {folder = "Event_elfking", name = "Police Chief Elf", elf = "elfking", part = "Royal Seals"}
 }
+-- Mini bosses share the world rotation, but have independent config keys and timers.
+do
+    local chains=importModule(RS.Shared.WorldFightProgression).CHAIN_BY_FOLDER
+    local extra={Meliodas="Sin of Gluttony",Geto="Salmon Sorcerer",Zeref="Wizard Saint",
+        Whitebeard="Buddha Admiral",Aizen="The Thunderbolt"}
+    for index=1,6 do
+        local world=rows[index].folder
+        local chain=chains[world] or {}
+        local seen={}
+        local function add(name)
+            if not name or seen[name] or name==rows[index].name then return end
+            seen[name]=true
+            table.insert(rows,{folder="Mini_"..world.."_"..name:gsub("%W",""),mini=world,name=name})
+        end
+        for j=1,#chain-1 do add(chain[j]) end
+        add(extra[world])
+    end
+end
 local borders = {"Base", "Gold", "Magmatic", "Abyssal", "Mystic", "Chronicle"}
 local alive, enabled = true, false
 local autoHideBattle = true
@@ -801,7 +819,7 @@ task.spawn(function()
 end)
 main:AddParagraph({
     Title = "Boss rotation",
-    Content = "1. Select bosses in Boss / Border or Sealed Boss.\n2. Enable Auto Boss.\nAuto Event Boss can run alongside it. A ready Story Boss gets the next slot before an event retry.\nDefault menu key: Right Ctrl. Change it in Settings."
+    Content = "1. Select bosses and Mini Bosses in Boss / Border or Sealed Boss.\n2. Enable Auto Boss.\nAuto Event Boss can run alongside it. A ready Story Boss gets the next slot before an event retry.\nDefault menu key: Right Ctrl. Change it in Settings."
 })
 local master = main:AddToggle("CCMultiEnabled", {Title = "Auto Boss", Default = false})
 
@@ -917,7 +935,7 @@ end)
 main:AddButton({Title = "Unload script", Callback = stop})
 main:AddParagraph({
     Title = "Supported content",
-    Content = "Six world bosses. Use Event Bosses for the separate Elf and Krampus rotation. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
+    Content = "World bosses and Mini Bosses share one rotation. Use Event Bosses for the separate Elf and Krampus rotation. Does not include raids.\nUses your equipped team. Locked borders are rejected by the server.\nCooldown tickets are used only when Auto use boss cooldown tickets is enabled."
 })
 
 phase = "Sealed Boss"
@@ -945,7 +963,7 @@ end})
 
 local elfNavigation
 local function storyReady(row,now)
-    return not row.elf and row.selected and now>=row.nextAt and now>=row.cooldownUntil
+    return not row.elf and row.selected and (not row.mini or now>=(event.evoMiniUntil or 0)) and now>=row.nextAt and now>=row.cooldownUntil
 end
 local function eventSlot()
     if not notifications.CanStartFight() then return false end
@@ -1590,7 +1608,7 @@ for index, row in ipairs(rows) do
     if not alive or Kamio.Unloaded then return end
     row.selected, row.border, row.nextAt, row.note = false, "Base", 0, ""
     row.cooldownUntil, row.cooldownKnown = 0, false
-    local section = (if row.elf then eventTab else bossesTab):AddSection(row.name)
+    local section = (if row.elf then eventTab else bossesTab):AddSection(if row.mini then "Mini Boss | "..row.name else row.name)
     local toggle
     if row.elf then
         event.elves[row.elf] = row
@@ -2496,7 +2514,7 @@ end
         local file="CardChronicles/MultiBoss/"..player.UserId.."/evo-souls.json"
         local function live() return alive and complete and not Kamio.Unloaded end
         local function free()
-            if event.namesStarting or (event.pending and event.pending.starting) or (pending and pending.starting) then return false end
+            if event.namesStarting or (event.pending and event.pending.starting) or (pending and (pending.starting or pending.mini)) then return false end
             if enabled and sealed.selected and not pending and os.clock()>=sealed.nextAt
                 and (event.evoFreeUntil or 0)<os.clock() then return false end
             return notifications.CanStartFight()
@@ -2531,10 +2549,11 @@ end
             start=function(folder,name,border)
                 local request={}
                 event.evoStarting=request
+                event.evoMiniUntil=os.clock()+150
                 task.delay(4,function() if event.evoStarting==request then event.evoStarting=false end end)
                 packets.MiniBossFightRequest:Fire(folder,name,border)
             end,
-            release=function() event.evoStarting=false end,
+            release=function() event.evoStarting=false; event.evoMiniUntil=nil end,
             stop=function() toggle:SetValue(false) end,
         })
         weatherTools.evo=evo
@@ -7627,9 +7646,47 @@ table.insert(connections, packets.BossUIData.OnClientEvent:Connect(function(data
     end
 end))
 
+-- BEGIN MINI RESULTS
+table.insert(connections,packets.MiniBossUIData.OnClientEvent:Connect(function(data)
+    if not alive or type(data)~="table" then return end
+    for _,row in ipairs(rows) do
+        if row.mini and row.name==(data.minibossCardName or data.cardName)
+            and (not data.worldFolderName or data.worldFolderName==row.mini) then
+            setCooldown(row.folder,data.cooldownRemaining)
+            break
+        end
+    end
+end))
+table.insert(connections,packets.MiniBossFightResult.OnClientEvent:Connect(function(result)
+    if not alive or type(result)~="table" or not pending or not pending.mini then return end
+    local row=pending
+    local name=result.minibossCardName or result.cardName
+    if (name and name~=row.name) or (result.worldFolderName and result.worldFolderName~=row.mini)
+        or (result.border and result.border~=row.sentBorder and not result.rejected) then return end
+    if not result.rejected and (not name or type(result.won)~="boolean") then return end
+    pending=nil
+    row.starting=false
+    lastFinished=os.clock()
+    finishDelay=0.8
+    local cd=tonumber(result.cooldownRemaining or result.remaining)
+    if cd then setCooldown(row.folder,cd) end
+    if result.rejected then
+        row.note=tostring(result.reason or "Rejected")
+        local locked=row.note=="progression" or row.note:find("border") or row.note:find("locked")
+        row.nextAt=lastFinished+(if locked then 60 elseif cd and cd>0 then 1 else 6)
+    else
+        if result.won then wins+=1 else losses+=1 end
+        row.note=if result.won then "Won" else "Lost"
+        row.nextAt=lastFinished+2
+        if not cd then row.cooldownKnown=false end
+    end
+    setMessage(row.name.." ["..row.sentBorder.."]: "..row.note)
+end))
+-- END MINI RESULTS
 table.insert(connections, packets.BossFightResult.OnClientEvent:Connect(function(result)
     setthreadidentity(8)
     if not alive or type(result) ~= "table" then return end
+    if pending and pending.mini then return end
     setCooldown(result.bossFolderName or (pending and pending.folder), result.bossCooldownRemaining)
     if not pending then return end
     if pending.sealed then return end
@@ -7955,7 +8012,7 @@ local function tryBossTicket()
     local ticketId=sealed.ticketId
     local hasSelected = ticketId~=nil
     for _, row in ipairs(rows) do
-        if row.selected and not row.elf then hasSelected = true; break end
+        if row.selected and not row.elf and not row.mini then hasSelected = true; break end
     end
     if not hasSelected then return nil end
     bossTickets.nextAt = os.clock() + 10
@@ -8024,7 +8081,7 @@ local function tryBossTicket()
     end
     for offset=1,#rows do
         local row=rows[(cursor+offset-1)%#rows+1]
-        if row.selected and not row.elf and (os.clock()>=row.nextAt
+        if row.selected and not row.elf and not row.mini and (os.clock()>=row.nextAt
             or (row.cooldownKnown and row.cooldownUntil>os.clock() and row.nextAt<=row.cooldownUntil+1)) then
             for _,option in ipairs(options) do
                 if option.kind=="boss" and option.key==row.folder and (tonumber(option.remaining) or 0)>0 then
@@ -8078,6 +8135,13 @@ local function tickRotation()
     setthreadidentity(8)
     if not enabled then return end
     if pending then
+        if pending.mini and os.clock()-pending.startedAt>20 and not fightRenderer.HasFight(1) and not fightRenderer.HasFight(2) then
+            pending.note="No Mini Boss result; retry later"
+            pending.nextAt=os.clock()+10
+            pending.starting=false
+            pending=nil
+            return
+        end
         if os.clock() - pending.startedAt > 180 then
             if fightRenderer.HasFight(1) or fightRenderer.HasFight(2) then
                 master:SetValue(false)
@@ -8129,6 +8193,26 @@ local function tickRotation()
     row.startedAt = os.clock()
     lastAttempt = os.clock()
     setMessage("Starting " .. row.name .. " [" .. row.border .. "]")
+    if row.mini then
+        row.sentBorder=row.border
+        local sent=pcall(function()
+            packets.MiniBossFightRequest:Fire(row.mini,row.name,row.sentBorder)
+        end)
+        if pending~=row then return end
+        if not sent then
+            pending=nil
+            row.starting=false
+            row.note="Request failed"
+            row.nextAt=os.clock()+8
+            return
+        end
+        row.note="Awaiting Mini Boss result"
+        local started=row.startedAt
+        task.delay(4,function()
+            if pending==row and row.startedAt==started then row.starting=false end
+        end)
+        return
+    end
     local ok, response = pcall(function()
         return packets.BossFightAttempt:Fire(row.folder, row.border)
     end)
