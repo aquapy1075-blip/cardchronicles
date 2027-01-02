@@ -58,11 +58,18 @@ return function(ctx)
     -- A stage-3 win remains a win. Keep depth data separate from that counter.
     stats.depth=stats.depth or {}
     local function depthTotals()
-        local t={runs=0,reached4=0,reached5=0,cleared5=0,best=0}
+        local t={strategies={},runs=0,reached4=0,reached5=0,cleared5=0,best=0}
         for _,entry in ipairs(stats.depth) do
             if entry.stage>=4 then t.reached4+=1 end
             if entry.stage>=5 then t.reached5+=1 end
             if entry.cleared5 then t.cleared5+=1 end
+            if entry.strategy then
+                local group=t.strategies[entry.strategy] or {runs=0,boss=0,clears=0}
+                t.strategies[entry.strategy]=group
+                group.runs+=1
+                if entry.reachedBoss5 or entry.cleared5 then group.boss+=1 end
+                if entry.cleared5 then group.clears+=1 end
+            end
             t.runs+=1
             t.best=math.max(t.best,entry.stage)
         end
@@ -99,6 +106,10 @@ return function(ctx)
             last.stage=stage
             last.stages[key]={entry=snapshot()}
             last.cleared5=stage>=6
+            statsDirty=true
+        end
+        if stage==5 and not last.strategy then
+            last.strategy=if not state.enabled then "Manual" elseif not state.settings.push then "Standard" elseif state.settings.strongStart==false then "Rotate" else "Strong"
             statsDirty=true
         end
         local st=last.stages[key]
@@ -230,6 +241,43 @@ return function(ctx)
                 r.draft, r.pendingHand, r.pendingReward, r.slots, r.slotRerollUsed, r.team,
                 r.deck, r.supDeck, r.shop, r.reachable}})
     end
+    local function observeEnemies(b)
+        if not b or not b.record or b.stage~=5 or not b.endless or b.enemies or not ctx.renderer then return end
+        pcall(function()
+            for _,slots in pairs(getupvalues(ctx.renderer.HasFight)) do
+                if type(slots)~="table" then continue end
+                for slot=1,2 do
+                    local fight=slots[slot]
+                    if type(fight)~="table" or not tostring(fight.fightType):lower():find("dungeon",1,true) then continue end
+                    local enemies={}
+                    for i,v in ipairs((fight.roster or {}).p2 or {}) do
+                        enemies[i]={name=v.name,maxHp=v.maxHp,border=v.border}
+                    end
+                    if #enemies>0 then b.enemies=enemies; return end
+                end
+            end
+        end)
+    end
+    local function fifthResult(b,won,node)
+        local last=stats.depth[#stats.depth]
+        if not b.endless or b.stage~=5 or not last or last.id~=b.depthId then return end
+        last.fights5=last.fights5 or {}
+        local fight={at=b.startedAt,node=b.node,step=(node and node.col) or b.step,kind=b.encounter,won=won,
+            lives=b.livesAfter,cards=b.cards,enemies=b.enemies,source=b.source,stageAfter=b.stageAfter}
+        if b.encounter=="boss" then last.reachedBoss5=true end
+        for _,card in ipairs(b.cards) do
+            if card.kind~="attack" then continue end
+            local after=(b.deckAfter or {})[((b.team or {}).atk or {})[card.slot]]
+            if after and after.id==card.id then
+                card.hpAfter=if after.dead then 0 else after.hp
+                if not last.firstFall and not card.rearHelper and P.border(card)>=3 and (card.hp or 1)>0 and card.hpAfter==0 then
+                    last.firstFall={fight=#last.fights5+1,name=card.name,step=fight.step}
+                end
+            end
+        end
+        table.insert(last.fights5,fight)
+        statsDirty=true
+    end
     local function reconcileBattle(s)
         local b, r = history.active, s.run
         if not b then return end
@@ -246,7 +294,7 @@ return function(ctx)
         if b.encounter == "mystery" and currentNode and currentNode.outcome and currentNode.outcome ~= "fight" then
             history.active = nil; saveHistory(); return
         end
-        if r.inFight then b.sawFight = true; return end
+        if r.inFight then b.sawFight = true; observeEnemies(b); return end
         local won
         if tonumber(r.lives) and tonumber(b.lives) and r.lives < b.lives then won = false
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
@@ -265,6 +313,7 @@ return function(ctx)
             end
             b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
             if b.record and P.recordBattleResult(history, b, won) then
+                fifthResult(b,won,currentNode)
                 state.lastResult = if won then "Won" else "Lost"
             end
             history.active = nil; saveHistory()
@@ -290,6 +339,7 @@ return function(ctx)
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
         local battle = {source = if runId then "manual" else "auto", runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+            depthId=stats.depth[#stats.depth] and stats.depth[#stats.depth].id,step=n and n.col,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
             version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
@@ -306,6 +356,13 @@ return function(ctx)
             action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
+        local last=stats.depth[#stats.depth]
+        if r.endless and r.stage==5 and last and (entry.offers or action.key=="DungeonShopBuy") then
+            last.choices5=last.choices5 or {}
+            table.insert(last.choices5,{at=entry.at,action=entry.action,offers=entry.offers,args=entry.args,coins=entry.coins})
+            if #last.choices5>50 then table.remove(last.choices5,1) end
+            statsDirty=true
+        end
         table.insert(history.decisions, entry)
         while #history.decisions > 150 do table.remove(history.decisions, 1) end
         for _, group in ipairs({r.deck or {}, r.supDeck or {}, (entry.offers or {}).offers or {}}) do
@@ -385,8 +442,10 @@ return function(ctx)
             local target = before.current ~= r.current and r.current or nil
             if not target and #(before.reachable or {}) == 1 then target = before.reachable[1] end
             manualBattle = recordBattle(s, {args = {{nodeId = target}}}, manualId)
+            observeEnemies(manualBattle)
             manualBattle.start = s
             manualBattle.level = r.difficulty
+        elseif manualBattle and r.inFight then observeEnemies(manualBattle)
         elseif manualBattle and not r.inFight then
             local battle = manualBattle
             local lost = r.lives and battle.lives and r.lives < battle.lives
@@ -411,7 +470,7 @@ return function(ctx)
                 log("DungeonNodeSelect", {nodeId = battle.node, encounter = battle.encounter, difficulty = battle.level}, start)
                 battle.stageAfter = r.stage
                 battle.livesAfter, battle.deckAfter, battle.supportsAfter = r.lives, r.deck, r.supDeck
-                P.recordBattleResult(history,battle,not lost)
+                if P.recordBattleResult(history,battle,not lost) then fifthResult(battle,not lost,nodes[battle.node]) end
                 changed = true
                 manualBattle = nil
             end
@@ -588,6 +647,8 @@ return function(ctx)
     options.bossLevel = levelOption
     toggle("CCDungeonPush", "Endless: push past Stage 5", "push", true,
         "Climb until defeat. Ignore End on entering stage in Endless. Boss level caps: 3 / 2 / 1 from Stage 3 onward.")
+    toggle("CCDungeonStrongStart","Stage 5+: strongest first","strongStart",true,
+        "Endless push only. Start normal fights with the strongest healthy attacker. Turn off for conservative opening order.")
     depthSummary=tab:AddParagraph({Title="Endless depth",Content="Waiting for an Endless run"})
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
         Description = "Ignored in Endless push mode. Otherwise 4 ends on entering stage 4. 0 disables Auto End.",
@@ -616,7 +677,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push focuses upgrades on two healthy carries."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push builds a third carry after two Chronicle attackers."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,

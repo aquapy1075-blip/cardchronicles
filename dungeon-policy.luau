@@ -123,7 +123,7 @@ end
 local function pushing(run,opts)
     return opts and opts.push and run.endless==true
 end
-local deepRatings={["Celeb 17"]=342,["Desert Warlord"]=348,["Fairy Queen"]=316,
+local deepRatings={["State Alchemists"]=326,["The Last Vampire"]=309,["Celeb 17"]=342,["Desert Warlord"]=348,["Fairy Queen"]=316,
     ["Queen Of Nazarick"]=322,["Sorcerer King"]=287,["Blue Judas"]=275,["Double seven"]=291,
     ["Guardian Of Secrets"]=332,["Sovereign of Dawn"]=329,["Magic Emperor"]=317,["Buddha Admiral"]=310,["Blue Judas (Serious)"]=282}
 local function anchors(run,defs)
@@ -133,7 +133,7 @@ local function anchors(run,defs)
         local name=P.definition(c,defs).name
         local tier=P.border(c)
         local rating=deepRatings[name] or abilityScore(c,defs)
-        if name=="Blue Judas" or name=="Blue Judas (Serious)" or rating<275 then continue end
+        if rating<275 then continue end
         local hp=if c.dead then 0 else math.clamp(tonumber(c.hp) or 1,0,1)
         local bonus=if tier==5 then 130 elseif tier>=2 then tier*21 else tier*4
         table.insert(list,{i=i,name=name,hp=hp,tier=tier,score=rating+bonus})
@@ -141,7 +141,9 @@ local function anchors(run,defs)
     table.sort(list,function(a,b)return a.score>b.score or (a.score==b.score and a.i<b.i) end)
     return list
 end
--- Compare the best two projects by invested borders before starting a third.
+local function coreSize(run,pair)
+    return math.min(if (run.stage or 1)>=4 then 3 else 2,#pair)
+end
 local function pushReward(run,defs,config,cap)
     local pair=anchors(run,defs)
     local stage=run.stage or 1
@@ -151,19 +153,19 @@ local function pushReward(run,defs,config,cap)
         return {key="DungeonRewardPick",args={{option=option,target=v.i}},note=option.." | "..v.name}
     end
     if heal then
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             local v=pair[i]
             if v.hp>0 and v.hp<0.4 then return choice("respite",v) end
         end
     end
     if revive then
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             if pair[i].hp==0 and run.deck[pair[i].i].dead then return choice("revive",pair[i]) end
         end
     end
     if heal then
         local limit=if stage>=3 then 0.82 elseif stage==2 then 0.65 else 0.45
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             local v=pair[i]
             if v.hp>0 and v.hp<limit then return choice("respite",v) end
         end
@@ -173,8 +175,9 @@ local function pushReward(run,defs,config,cap)
         if not excluded(v,defs) and not v.dead and (v.hp or 1)>0 then live+=1 end
     end
     if live<5 and revive then return end
-    for i=1,math.min(2,#pair) do
+    for i=1,coreSize(run,pair) do
         local v=pair[i]
+        if i==3 and (pair[1].tier<cap or pair[2].tier<cap) then break end
         if v.hp>=0.5 and v.tier<cap then return choice("upgrade",v) end
     end
 end
@@ -191,7 +194,7 @@ local function pairSupports(payload,targets,supports,run,defs)
             local score=v.score
             if support=="Witch of Envy" and rank==1 then score+=1000 end
             if support=="Magic Library" and (name=="Noir" or name=="Cosmic Entity") then score+=75 end
-            if support=="Ninja Mice" and (name=="Golden Girl" or name=="Blood Reaper") then score+=65 end
+            if support=="Ninja Mice" and (name=="Golden Girl" or name=="Blood Reaper" or name=="Blue Judas") then score+=65 end
             if support=="Cavalry Captain" and slot==1 then score+=38 end
             if support=="Calligraphy Brush" and (target.c.hp or 1)<0.55 then score+=86 end
             if support=="Holy Sword" and slot<#targets and rank>2 then score+=78 end
@@ -294,6 +297,20 @@ function P.team(run, defs, opts, boss, previous, losses)
     end
     local function best(a, b) return a.score == b.score and a.i < b.i or a.score > b.score end
     table.sort(combat, best); table.sort(rear, best)
+    local advanced=deep and (run.stage or 1)>=4
+    local strong=advanced and run.stage>=5 and opts.strongStart~=false
+    local helpers=0
+    if advanced then
+        for _,name in ipairs({"Celeb 17","Desert Warlord"}) do
+            for i,v in ipairs(rear) do
+                if P.definition(v.c,defs).name==name then
+                    helpers+=1
+                    table.insert(rear,helpers,table.remove(rear,i))
+                    break
+                end
+            end
+        end
+    end
     -- Reserve one opening slot without inflating the card's upgrade or support score.
     local scout
     for _,v in ipairs(combat) do
@@ -313,12 +330,14 @@ function P.team(run, defs, opts, boss, previous, losses)
             seen[helper.c.id] = true
         end
     end
+    if advanced and not opts.rearSlots then reserve=math.max(helpers,math.min(reserve,2)) end
     local take = math.min(5 - reserve, #combat)
+    if advanced and take>=3 and (strong or P.border(combat[3].c)>=3) then scout=nil end
     if deep and retries>=2 and take>=2 and #combat>take then
         -- Avoid sacrificing either core slot. Replace a third frontliner or one of three helpers.
         if take==2 and reserve>=3 then
             take+=1
-        elseif take>2 then
+        elseif take>2 and not (advanced and take==3 and P.border(combat[3].c)>=3 and (combat[3].c.hp or 1)>=0.6) then
             local replacement=combat[take+1]
             if (replacement.c.hp or 1)>=0.65 and replacement.score>=combat[take].score*0.7 then
                 combat[take],combat[take+1]=replacement,combat[take]
@@ -353,7 +372,7 @@ function P.team(run, defs, opts, boss, previous, losses)
             if order(a) ~= order(b) then return order(a) < order(b) end
             return best(a, b)
         end
-        if not boss then
+        if not (boss or strong) then
             local function opener(c)
                 local n = P.definition(c, defs).name
                 return n == "The Struggler" or n == "Chimera King"
@@ -362,7 +381,7 @@ function P.team(run, defs, opts, boss, previous, losses)
             if ao ~= bo then return ao end
         end
         if a.score == b.score then return a.i < b.i end
-        return if boss then a.score > b.score else a.score < b.score
+        return if boss or strong then a.score > b.score else a.score < b.score
     end)
     if deep and take>=2 then
         local front
@@ -370,9 +389,9 @@ function P.team(run, defs, opts, boss, previous, losses)
             if i>take then break end
             local name=P.definition(v.c,defs).name
             local hp=v.c.hp or 1
-            if not boss and (name=="Blue Judas" or name=="Blue Judas (Serious)") and hp>=0.5 then front=i; break end
-            if boss and hp>=0.55 and not front then front=i end
-            if not boss and hp>=0.6 and not front then front=i end
+            if not (boss or strong) and (name=="Blue Judas" or name=="Blue Judas (Serious)") and hp>=0.5 then front=i; break end
+            if (boss or strong) and hp>=0.55 and not front then front=i end
+            if not (boss or strong) and hp>=0.6 and not front then front=i end
         end
         if front then table.insert(chosen,1,table.remove(chosen,front)) end
     end
@@ -664,7 +683,7 @@ function P.path(run, defs, memory, opts)
         local top,alive,health=readiness(run,defs)
         local pair=anchors(run,defs)
         urgent=alive<5 or health<0.78 or (run.lives or 3)<2
-        for i=1,math.min(2,#pair) do if pair[i].hp<0.72 then urgent=true end end
+        for i=1,coreSize(run,pair) do if pair[i].hp<0.72 then urgent=true end end
         early=early and not urgent and health>=0.88 and (run.lives or 3)>=3 and usableSupportCount(run,defs)<5
             and not (memory and memory.lossStage==stage and (memory.lossStreak or 0)>0)
     end
@@ -738,7 +757,7 @@ function P.shop(run, config, defs, opts)
     local stage = run.stage or 1
     if can("respite") and pushing(run,opts) then
         local pair=anchors(run,defs)
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             if pair[i].hp<(if stage>=3 then 0.85 else 0.65) then return "respite" end
         end
     end
@@ -962,11 +981,12 @@ function P.plan(state, opts, defs, config, memory)
         end
         if pushing(run,opts) then
             local pair=anchors(run,defs)
-            for i=1,math.min(2,#pair) do
+            for i=1,coreSize(run,pair) do
                 local v=pair[i]
+                if i==3 and v.tier<2 then break end
                 if v.hp==0 then return action("DungeonRestPick", {{option="revive",target=v.i}}, "Rest: revive "..v.name) end
             end
-            for i=1,math.min(2,#pair) do
+            for i=1,coreSize(run,pair) do
                 local v=pair[i]
                 if v.hp<0.55 then return action("DungeonRestPick", {{option="heal",target=v.i}}, "Rest: protect "..v.name) end
             end

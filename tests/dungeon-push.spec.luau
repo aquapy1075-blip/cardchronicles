@@ -26,6 +26,11 @@ r.deck[1]=card(1,5,0)
 expect("revive",1)
 r.deck[1]=card(1,5)
 r.deck[2].up=5
+expect("upgrade",3)
+r.deck[3]=card(3,4,0.25)
+expect("respite",3)
+r.deck[3]=card(3)
+
 r.pendingReward=nil
 local normal=P.team(r,defs,opts,false)
 assert(normal.atk[1]==3 and normal.sup[table.find(normal.atk,2)]==2 and normal.sup[table.find(normal.atk,1)]==1)
@@ -54,6 +59,11 @@ for stage=1,7 do
     assert(P.bossLevel(r,opts,defs,{})==math.max(1,4-stage))
 end
 r.stage=5
+r.deck[3]=card(3,4)
+r.deck[6]=card(11,5)
+local strong=P.team(r,defs,opts,false)
+assert(strong.atk[1]==2 and table.find(strong.atk,3) and table.find(strong.atk,4) and table.find(strong.atk,5))
+assert(P.team(r,defs,{push=true,strongStart=false},false).atk[1]==3)
 r.reachable={"b"}
 r.team={}
 local set=plan()

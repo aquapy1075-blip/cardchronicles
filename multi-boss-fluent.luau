@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.67"
+local SCRIPT_VERSION = "1.68"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -3203,7 +3203,7 @@ end
 
 local ticketOption = main:AddToggle("CCAutoBossTickets", {
     Title = "Auto use boss cooldown tickets", Default = false,
-    Description = "Spend tickets on selected world bosses only, when no selected boss is ready. Requires Auto Boss."
+    Description = "Spend tickets on selected world bosses and Sealed farm, when no selected boss is ready. Requires Auto Boss."
 })
 local ticketSummary = main:AddParagraph({Title = "Boss cooldown tickets", Content = "Off"})
 local function renderBossTickets()
@@ -3394,7 +3394,7 @@ end
 local function pushing(run,opts)
     return opts and opts.push and run.endless==true
 end
-local deepRatings={["Celeb 17"]=342,["Desert Warlord"]=348,["Fairy Queen"]=316,
+local deepRatings={["State Alchemists"]=326,["The Last Vampire"]=309,["Celeb 17"]=342,["Desert Warlord"]=348,["Fairy Queen"]=316,
     ["Queen Of Nazarick"]=322,["Sorcerer King"]=287,["Blue Judas"]=275,["Double seven"]=291,
     ["Guardian Of Secrets"]=332,["Sovereign of Dawn"]=329,["Magic Emperor"]=317,["Buddha Admiral"]=310,["Blue Judas (Serious)"]=282}
 local function anchors(run,defs)
@@ -3404,7 +3404,7 @@ local function anchors(run,defs)
         local name=P.definition(c,defs).name
         local tier=P.border(c)
         local rating=deepRatings[name] or abilityScore(c,defs)
-        if name=="Blue Judas" or name=="Blue Judas (Serious)" or rating<275 then continue end
+        if rating<275 then continue end
         local hp=if c.dead then 0 else math.clamp(tonumber(c.hp) or 1,0,1)
         local bonus=if tier==5 then 130 elseif tier>=2 then tier*21 else tier*4
         table.insert(list,{i=i,name=name,hp=hp,tier=tier,score=rating+bonus})
@@ -3412,7 +3412,9 @@ local function anchors(run,defs)
     table.sort(list,function(a,b)return a.score>b.score or (a.score==b.score and a.i<b.i) end)
     return list
 end
--- Compare the best two projects by invested borders before starting a third.
+local function coreSize(run,pair)
+    return math.min(if (run.stage or 1)>=4 then 3 else 2,#pair)
+end
 local function pushReward(run,defs,config,cap)
     local pair=anchors(run,defs)
     local stage=run.stage or 1
@@ -3422,19 +3424,19 @@ local function pushReward(run,defs,config,cap)
         return {key="DungeonRewardPick",args={{option=option,target=v.i}},note=option.." | "..v.name}
     end
     if heal then
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             local v=pair[i]
             if v.hp>0 and v.hp<0.4 then return choice("respite",v) end
         end
     end
     if revive then
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             if pair[i].hp==0 and run.deck[pair[i].i].dead then return choice("revive",pair[i]) end
         end
     end
     if heal then
         local limit=if stage>=3 then 0.82 elseif stage==2 then 0.65 else 0.45
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             local v=pair[i]
             if v.hp>0 and v.hp<limit then return choice("respite",v) end
         end
@@ -3444,8 +3446,9 @@ local function pushReward(run,defs,config,cap)
         if not excluded(v,defs) and not v.dead and (v.hp or 1)>0 then live+=1 end
     end
     if live<5 and revive then return end
-    for i=1,math.min(2,#pair) do
+    for i=1,coreSize(run,pair) do
         local v=pair[i]
+        if i==3 and (pair[1].tier<cap or pair[2].tier<cap) then break end
         if v.hp>=0.5 and v.tier<cap then return choice("upgrade",v) end
     end
 end
@@ -3462,7 +3465,7 @@ local function pairSupports(payload,targets,supports,run,defs)
             local score=v.score
             if support=="Witch of Envy" and rank==1 then score+=1000 end
             if support=="Magic Library" and (name=="Noir" or name=="Cosmic Entity") then score+=75 end
-            if support=="Ninja Mice" and (name=="Golden Girl" or name=="Blood Reaper") then score+=65 end
+            if support=="Ninja Mice" and (name=="Golden Girl" or name=="Blood Reaper" or name=="Blue Judas") then score+=65 end
             if support=="Cavalry Captain" and slot==1 then score+=38 end
             if support=="Calligraphy Brush" and (target.c.hp or 1)<0.55 then score+=86 end
             if support=="Holy Sword" and slot<#targets and rank>2 then score+=78 end
@@ -3565,6 +3568,20 @@ function P.team(run, defs, opts, boss, previous, losses)
     end
     local function best(a, b) return a.score == b.score and a.i < b.i or a.score > b.score end
     table.sort(combat, best); table.sort(rear, best)
+    local advanced=deep and (run.stage or 1)>=4
+    local strong=advanced and run.stage>=5 and opts.strongStart~=false
+    local helpers=0
+    if advanced then
+        for _,name in ipairs({"Celeb 17","Desert Warlord"}) do
+            for i,v in ipairs(rear) do
+                if P.definition(v.c,defs).name==name then
+                    helpers+=1
+                    table.insert(rear,helpers,table.remove(rear,i))
+                    break
+                end
+            end
+        end
+    end
     -- Reserve one opening slot without inflating the card's upgrade or support score.
     local scout
     for _,v in ipairs(combat) do
@@ -3584,12 +3601,14 @@ function P.team(run, defs, opts, boss, previous, losses)
             seen[helper.c.id] = true
         end
     end
+    if advanced and not opts.rearSlots then reserve=math.max(helpers,math.min(reserve,2)) end
     local take = math.min(5 - reserve, #combat)
+    if advanced and take>=3 and (strong or P.border(combat[3].c)>=3) then scout=nil end
     if deep and retries>=2 and take>=2 and #combat>take then
         -- Avoid sacrificing either core slot. Replace a third frontliner or one of three helpers.
         if take==2 and reserve>=3 then
             take+=1
-        elseif take>2 then
+        elseif take>2 and not (advanced and take==3 and P.border(combat[3].c)>=3 and (combat[3].c.hp or 1)>=0.6) then
             local replacement=combat[take+1]
             if (replacement.c.hp or 1)>=0.65 and replacement.score>=combat[take].score*0.7 then
                 combat[take],combat[take+1]=replacement,combat[take]
@@ -3624,7 +3643,7 @@ function P.team(run, defs, opts, boss, previous, losses)
             if order(a) ~= order(b) then return order(a) < order(b) end
             return best(a, b)
         end
-        if not boss then
+        if not (boss or strong) then
             local function opener(c)
                 local n = P.definition(c, defs).name
                 return n == "The Struggler" or n == "Chimera King"
@@ -3633,7 +3652,7 @@ function P.team(run, defs, opts, boss, previous, losses)
             if ao ~= bo then return ao end
         end
         if a.score == b.score then return a.i < b.i end
-        return if boss then a.score > b.score else a.score < b.score
+        return if boss or strong then a.score > b.score else a.score < b.score
     end)
     if deep and take>=2 then
         local front
@@ -3641,9 +3660,9 @@ function P.team(run, defs, opts, boss, previous, losses)
             if i>take then break end
             local name=P.definition(v.c,defs).name
             local hp=v.c.hp or 1
-            if not boss and (name=="Blue Judas" or name=="Blue Judas (Serious)") and hp>=0.5 then front=i; break end
-            if boss and hp>=0.55 and not front then front=i end
-            if not boss and hp>=0.6 and not front then front=i end
+            if not (boss or strong) and (name=="Blue Judas" or name=="Blue Judas (Serious)") and hp>=0.5 then front=i; break end
+            if (boss or strong) and hp>=0.55 and not front then front=i end
+            if not (boss or strong) and hp>=0.6 and not front then front=i end
         end
         if front then table.insert(chosen,1,table.remove(chosen,front)) end
     end
@@ -3935,7 +3954,7 @@ function P.path(run, defs, memory, opts)
         local top,alive,health=readiness(run,defs)
         local pair=anchors(run,defs)
         urgent=alive<5 or health<0.78 or (run.lives or 3)<2
-        for i=1,math.min(2,#pair) do if pair[i].hp<0.72 then urgent=true end end
+        for i=1,coreSize(run,pair) do if pair[i].hp<0.72 then urgent=true end end
         early=early and not urgent and health>=0.88 and (run.lives or 3)>=3 and usableSupportCount(run,defs)<5
             and not (memory and memory.lossStage==stage and (memory.lossStreak or 0)>0)
     end
@@ -4009,7 +4028,7 @@ function P.shop(run, config, defs, opts)
     local stage = run.stage or 1
     if can("respite") and pushing(run,opts) then
         local pair=anchors(run,defs)
-        for i=1,math.min(2,#pair) do
+        for i=1,coreSize(run,pair) do
             if pair[i].hp<(if stage>=3 then 0.85 else 0.65) then return "respite" end
         end
     end
@@ -4233,11 +4252,12 @@ function P.plan(state, opts, defs, config, memory)
         end
         if pushing(run,opts) then
             local pair=anchors(run,defs)
-            for i=1,math.min(2,#pair) do
+            for i=1,coreSize(run,pair) do
                 local v=pair[i]
+                if i==3 and v.tier<2 then break end
                 if v.hp==0 then return action("DungeonRestPick", {{option="revive",target=v.i}}, "Rest: revive "..v.name) end
             end
-            for i=1,math.min(2,#pair) do
+            for i=1,coreSize(run,pair) do
                 local v=pair[i]
                 if v.hp<0.55 then return action("DungeonRestPick", {{option="heal",target=v.i}}, "Rest: protect "..v.name) end
             end
@@ -4348,11 +4368,18 @@ return function(ctx)
     -- A stage-3 win remains a win. Keep depth data separate from that counter.
     stats.depth=stats.depth or {}
     local function depthTotals()
-        local t={runs=0,reached4=0,reached5=0,cleared5=0,best=0}
+        local t={strategies={},runs=0,reached4=0,reached5=0,cleared5=0,best=0}
         for _,entry in ipairs(stats.depth) do
             if entry.stage>=4 then t.reached4+=1 end
             if entry.stage>=5 then t.reached5+=1 end
             if entry.cleared5 then t.cleared5+=1 end
+            if entry.strategy then
+                local group=t.strategies[entry.strategy] or {runs=0,boss=0,clears=0}
+                t.strategies[entry.strategy]=group
+                group.runs+=1
+                if entry.reachedBoss5 or entry.cleared5 then group.boss+=1 end
+                if entry.cleared5 then group.clears+=1 end
+            end
             t.runs+=1
             t.best=math.max(t.best,entry.stage)
         end
@@ -4389,6 +4416,10 @@ return function(ctx)
             last.stage=stage
             last.stages[key]={entry=snapshot()}
             last.cleared5=stage>=6
+            statsDirty=true
+        end
+        if stage==5 and not last.strategy then
+            last.strategy=if not state.enabled then "Manual" elseif not state.settings.push then "Standard" elseif state.settings.strongStart==false then "Rotate" else "Strong"
             statsDirty=true
         end
         local st=last.stages[key]
@@ -4520,6 +4551,43 @@ return function(ctx)
                 r.draft, r.pendingHand, r.pendingReward, r.slots, r.slotRerollUsed, r.team,
                 r.deck, r.supDeck, r.shop, r.reachable}})
     end
+    local function observeEnemies(b)
+        if not b or not b.record or b.stage~=5 or not b.endless or b.enemies or not ctx.renderer then return end
+        pcall(function()
+            for _,slots in pairs(getupvalues(ctx.renderer.HasFight)) do
+                if type(slots)~="table" then continue end
+                for slot=1,2 do
+                    local fight=slots[slot]
+                    if type(fight)~="table" or not tostring(fight.fightType):lower():find("dungeon",1,true) then continue end
+                    local enemies={}
+                    for i,v in ipairs((fight.roster or {}).p2 or {}) do
+                        enemies[i]={name=v.name,maxHp=v.maxHp,border=v.border}
+                    end
+                    if #enemies>0 then b.enemies=enemies; return end
+                end
+            end
+        end)
+    end
+    local function fifthResult(b,won,node)
+        local last=stats.depth[#stats.depth]
+        if not b.endless or b.stage~=5 or not last or last.id~=b.depthId then return end
+        last.fights5=last.fights5 or {}
+        local fight={at=b.startedAt,node=b.node,step=(node and node.col) or b.step,kind=b.encounter,won=won,
+            lives=b.livesAfter,cards=b.cards,enemies=b.enemies,source=b.source,stageAfter=b.stageAfter}
+        if b.encounter=="boss" then last.reachedBoss5=true end
+        for _,card in ipairs(b.cards) do
+            if card.kind~="attack" then continue end
+            local after=(b.deckAfter or {})[((b.team or {}).atk or {})[card.slot]]
+            if after and after.id==card.id then
+                card.hpAfter=if after.dead then 0 else after.hp
+                if not last.firstFall and not card.rearHelper and P.border(card)>=3 and (card.hp or 1)>0 and card.hpAfter==0 then
+                    last.firstFall={fight=#last.fights5+1,name=card.name,step=fight.step}
+                end
+            end
+        end
+        table.insert(last.fights5,fight)
+        statsDirty=true
+    end
     local function reconcileBattle(s)
         local b, r = history.active, s.run
         if not b then return end
@@ -4536,7 +4604,7 @@ return function(ctx)
         if b.encounter == "mystery" and currentNode and currentNode.outcome and currentNode.outcome ~= "fight" then
             history.active = nil; saveHistory(); return
         end
-        if r.inFight then b.sawFight = true; return end
+        if r.inFight then b.sawFight = true; observeEnemies(b); return end
         local won
         if tonumber(r.lives) and tonumber(b.lives) and r.lives < b.lives then won = false
         elseif (tonumber(r.wins) or 0) > b.wins or (tonumber(r.stage) or 1) > b.stage
@@ -4555,6 +4623,7 @@ return function(ctx)
             end
             b.livesAfter, b.deckAfter, b.supportsAfter = r.lives, r.deck, r.supDeck
             if b.record and P.recordBattleResult(history, b, won) then
+                fifthResult(b,won,currentNode)
                 state.lastResult = if won then "Won" else "Lost"
             end
             history.active = nil; saveHistory()
@@ -4580,6 +4649,7 @@ return function(ctx)
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
         local battle = {source = if runId then "manual" else "auto", runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+            depthId=stats.depth[#stats.depth] and stats.depth[#stats.depth].id,step=n and n.col,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
             version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
@@ -4596,6 +4666,13 @@ return function(ctx)
             action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
             offers = r.pendingHand or r.draft, team = r.team}
+        local last=stats.depth[#stats.depth]
+        if r.endless and r.stage==5 and last and (entry.offers or action.key=="DungeonShopBuy") then
+            last.choices5=last.choices5 or {}
+            table.insert(last.choices5,{at=entry.at,action=entry.action,offers=entry.offers,args=entry.args,coins=entry.coins})
+            if #last.choices5>50 then table.remove(last.choices5,1) end
+            statsDirty=true
+        end
         table.insert(history.decisions, entry)
         while #history.decisions > 150 do table.remove(history.decisions, 1) end
         for _, group in ipairs({r.deck or {}, r.supDeck or {}, (entry.offers or {}).offers or {}}) do
@@ -4675,8 +4752,10 @@ return function(ctx)
             local target = before.current ~= r.current and r.current or nil
             if not target and #(before.reachable or {}) == 1 then target = before.reachable[1] end
             manualBattle = recordBattle(s, {args = {{nodeId = target}}}, manualId)
+            observeEnemies(manualBattle)
             manualBattle.start = s
             manualBattle.level = r.difficulty
+        elseif manualBattle and r.inFight then observeEnemies(manualBattle)
         elseif manualBattle and not r.inFight then
             local battle = manualBattle
             local lost = r.lives and battle.lives and r.lives < battle.lives
@@ -4701,7 +4780,7 @@ return function(ctx)
                 log("DungeonNodeSelect", {nodeId = battle.node, encounter = battle.encounter, difficulty = battle.level}, start)
                 battle.stageAfter = r.stage
                 battle.livesAfter, battle.deckAfter, battle.supportsAfter = r.lives, r.deck, r.supDeck
-                P.recordBattleResult(history,battle,not lost)
+                if P.recordBattleResult(history,battle,not lost) then fifthResult(battle,not lost,nodes[battle.node]) end
                 changed = true
                 manualBattle = nil
             end
@@ -4878,6 +4957,8 @@ return function(ctx)
     options.bossLevel = levelOption
     toggle("CCDungeonPush", "Endless: push past Stage 5", "push", true,
         "Climb until defeat. Ignore End on entering stage in Endless. Boss level caps: 3 / 2 / 1 from Stage 3 onward.")
+    toggle("CCDungeonStrongStart","Stage 5+: strongest first","strongStart",true,
+        "Endless push only. Start normal fights with the strongest healthy attacker. Turn off for conservative opening order.")
     depthSummary=tab:AddParagraph({Title="Endless depth",Content="Waiting for an Endless run"})
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
         Description = "Ignored in Endless push mode. Otherwise 4 ends on entering stage 4. 0 disables Auto End.",
@@ -4906,7 +4987,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push focuses upgrades on two healthy carries."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push builds a third carry after two Chronicle attackers."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
@@ -4977,7 +5058,7 @@ end
 -- END DUNGEON RUNTIME
     end)()
     phase = "Dungeon"
-    dungeonAutomation = initialize({policy = policy, tab = dungeonTab, visibility = visibility, packets = packets, shared = RS.Shared,
+    dungeonAutomation = initialize({renderer=fightRenderer, policy = policy, tab = dungeonTab, visibility = visibility, packets = packets, shared = RS.Shared,
         modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
         alive = function() return alive and not Kamio.Unloaded end,
         bossPending = function() return pending ~= nil end,
@@ -7018,7 +7099,6 @@ local configOK, configError = pcall(function()
     saveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
     saveManager:SetLibrary(Kamio)
     saveManager.Ignore["TransferJSON"] = true
-    saveManager.Ignore["CCAutoTournament"] = true
     -- Upstream Load schedules every option with task.spawn, allowing sort/list rebuilds
     -- to race multi-select restores. Load in deterministic passes and start Auto Boss last.
     function saveManager:Load(name)
@@ -7048,7 +7128,7 @@ local configOK, configError = pcall(function()
             if option.idx == "CCDungeonRearSlots" or option.idx == "CCDungeon_carryPriority"
                 or option.idx == "CCDungeon_rearPriority" or option.idx == "CCDungeon_supportPriority" then return 0 end
             if option.idx == "CCMultiEnabled" then return 4 end
-            if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" or option.idx == "CCAutoGiftPickup" then return 3 end
+            if option.idx == "CCAutoTournament" or option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" or option.idx == "CCAutoGiftPickup" then return 3 end
             if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers"
                 or option.idx == "CCInfiniteRollWeathers" or option.idx=="CCInfiniteAutoRoll" or option.idx=="CCAutoEvoQuest" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
@@ -7156,8 +7236,8 @@ function T.prepare(data, manager)
         if not seen[id] then return "unchanged" end
         return if seen[id].value then "ON" else "OFF"
     end
-    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s\nGift pickup: %s | Dungeon: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s\nWeather potions: %s | Max per run: %s",
-        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoGiftPickup"), flag("CCAutoDungeon"), flag("CCDungeonProtectDaily"),
+    return objects, string.format("Apply %d settings?\nAuto Boss: %s | Event Boss: %s\nGift pickup: %s | Dungeon: %s | Tournament: %s\nDaily protection: %s | Boss tickets: %s\nAuto end Infinite: %s | Expedition: %s\nWeather potions: %s | Max per run: %s",
+        #objects, flag("CCMultiEnabled"), flag("CCAutoEventBoss"), flag("CCAutoGiftPickup"), flag("CCAutoDungeon"), flag("CCAutoTournament"), flag("CCDungeonProtectDaily"),
         flag("CCAutoBossTickets"), flag("CCInfiniteAutoEnd"), flag("CCAutoExpedition"),flag("CCInfiniteAutoRoll"),
         if seen.CCInfiniteRollMax then seen.CCInfiniteRollMax.text else "unchanged")
 end
@@ -7742,6 +7822,7 @@ local function renderSealedStatus()
     end
 end
 local function trySealed()
+    sealed.ticketId=nil
     if not sealed.selected then return false end
     if os.clock() < sealed.nextAt then return false end
     local activeId = sealedConfig.pickBaseCardIdForHour(sealedConfig.globalHourId())
@@ -7763,6 +7844,7 @@ local function trySealed()
         sealed.smart, sealed.manualBorder)
     if sealed.needsSync then action.challenge = false end
     if not sealedActionReady(action, sealed.cooldownUntil, sealed.challengeCooldownUntil, os.clock()) then
+        if not action.challenge and not sealed.needsSync then sealed.ticketId=data.baseCardId end
         sealed.note = if action.challenge then "Server Challenge cooldown" else "Farm cooldown (Challenge limit reached or already cleared)"
         return false
     end
@@ -7870,7 +7952,8 @@ end)
 
 local function tryBossTicket()
     if not bossTickets.enabled or not enabled or pending or os.clock() < bossTickets.nextAt then return nil end
-    local hasSelected = false
+    local ticketId=sealed.ticketId
+    local hasSelected = ticketId~=nil
     for _, row in ipairs(rows) do
         if row.selected and not row.elf then hasSelected = true; break end
     end
@@ -7890,35 +7973,62 @@ local function tryBossTicket()
         return nil
     end
     -- The server's options are authoritative; local cooldown estimates alone never spend a ticket.
-    for offset = 1, #rows do
-        local row = rows[(cursor + offset - 1) % #rows + 1]
-        if row.selected and not row.elf and (os.clock() >= row.nextAt
-            or (row.cooldownKnown and row.cooldownUntil > os.clock() and row.nextAt <= row.cooldownUntil + 1)) then
-            for _, option in ipairs(if type(data.options) == "table" then data.options else {}) do
-                if option.kind == "boss" and option.key == row.folder and (tonumber(option.remaining) or 0) > 0 then
-                    if not alive or Kamio.Unloaded or not enabled or not bossTickets.enabled or pending
-                        or (event.pending and event.pending.starting)
-                        or not row.selected or not notifications.CanStartFight() then return nil end
-                    bossTickets.nextAt = os.clock() + 30
-                    local redeemed, result = pcall(function()
-                        return packets.CooldownSkipRedeem:Fire({kind = "boss", key = row.folder})
-                    end)
-                    if redeemed and type(result) == "table" and result.ok == true then
-                        -- A confirmed redemption must not inherit the uncertain-response backoff.
-                        bossTickets.nextAt = os.clock() + 0.6
-                        bossTickets.used += 1
-                        bossTickets.remaining = tonumber(result.tickets) or math.max(0, bossTickets.remaining - 1)
-                        setCooldown(row.folder, 0)
-                        row.nextAt = 0
-                        bossTickets.note = "Used ticket: " .. row.name
-                        renderBossTickets()
-                        if alive and not Kamio.Unloaded and enabled and bossTickets.enabled and row.selected then return row end
-                        return nil
-                    end
-                    -- A lost response may have consumed a ticket. Re-query later instead of blindly redeeming again.
-                    bossTickets.note = "Ticket not confirmed; recheck in 30 seconds"
-                    renderBossTickets()
-                    return nil
+    local function eligible(id)
+        if not sealed.selected or not id or sealed.needsSync or not sealed.data or sealed.data.baseCardId~=id
+            or sealedConfig.pickBaseCardIdForHour(sealedConfig.globalHourId())~=id
+            or os.clock()<sealed.nextAt or os.clock()>=sealed.cooldownUntil then return false end
+        local d=sealed.data
+        return not sealedChoose(sealedActiveHistory(id),d.borderUnlocks,d.progress.challengeCleared or {},
+            sealed.smart,sealed.manualBorder).challenge
+    end
+    local options=if type(data.options)=="table" then data.options else {}
+    local function redeem(option,row)
+        if not alive or Kamio.Unloaded or not enabled or not bossTickets.enabled or pending
+            or event.evoStarting or event.namesStarting or (event.pending and event.pending.starting)
+            or not notifications.CanStartFight() then return nil end
+        bossTickets.nextAt=os.clock()+30
+        local redeemed,result=pcall(function()
+            return packets.CooldownSkipRedeem:Fire({kind=option.kind,key=option.key})
+        end)
+        if not redeemed or type(result)~="table" or result.ok~=true then
+            bossTickets.note="Ticket not confirmed; recheck in 30 seconds"
+            renderBossTickets()
+            return nil
+        end
+        bossTickets.nextAt=os.clock()+0.6
+        bossTickets.used+=1
+        bossTickets.remaining=tonumber(result.tickets) or math.max(0,bossTickets.remaining-1)
+        bossTickets.note="Used ticket: "..(if row then row.name else "Sealed farm")
+        renderBossTickets()
+        if row then
+            setCooldown(row.folder,0)
+            row.nextAt=0
+            if alive and not Kamio.Unloaded and enabled and bossTickets.enabled and row.selected then return row end
+        elseif sealed.data and sealed.data.baseCardId==ticketId then
+            sealed.cooldownUntil=0
+            sealed.ticketId=nil
+            -- Let the scheduler re-evaluate Challenge and farm on the next tick.
+        end
+        return nil
+    end
+    if eligible(ticketId) then
+        for _,option in ipairs(options) do
+            local kind=string.lower(tostring(option.kind))
+            local key=string.lower(tostring(option.key)):gsub("[^%w]","")
+            local trial=kind=="sealed" or kind=="unsealed" or kind=="sealedtrial" or kind=="unsealedtrial"
+                or (kind=="boss" and (key=="sealedtrial" or key=="unsealedtrial" or key=="sealed" or key=="sealedboss"))
+            if trial and option.key and (tonumber(option.remaining) or 0)>0
+                and (not option.baseCardId or tostring(option.baseCardId)==tostring(ticketId))
+                and not key:find("challenge",1,true) then return redeem(option,nil) end
+        end
+    end
+    for offset=1,#rows do
+        local row=rows[(cursor+offset-1)%#rows+1]
+        if row.selected and not row.elf and (os.clock()>=row.nextAt
+            or (row.cooldownKnown and row.cooldownUntil>os.clock() and row.nextAt<=row.cooldownUntil+1)) then
+            for _,option in ipairs(options) do
+                if option.kind=="boss" and option.key==row.folder and (tonumber(option.remaining) or 0)>0 then
+                    return redeem(option,row)
                 end
             end
         end

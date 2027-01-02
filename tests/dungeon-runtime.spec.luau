@@ -331,5 +331,8 @@ local _,abandonedPush=push.results()
 assert(push.server.run.stage==7 and status.push and abandonedPush==0)
 assert(status.endlessDepth.runs==1 and status.endlessDepth.cleared5==1 and status.runStats.wins==1)
 for i=3,6 do assert(push.server.run.bossResults[i].difficulty==1) end
+assert(status.endlessDepth.strategies.Strong.clears==1)
+local fifth=push.files[push.runtime.exportHistory().path]
+assert(fifth:find("fights5") and fifth:find("hpAfter") and fifth:find("reachedBoss5"))
 push.stop()
 print("PASS Endless push reaches Stage 7 without early end, counts a single Stage 5 clear")
