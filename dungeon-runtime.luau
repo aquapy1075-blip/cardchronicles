@@ -22,7 +22,7 @@ return function(ctx)
     local lastFingerprint, repeats, uncertain = nil, 0, nil
     local travelled, lastRender, lastRendered = false, -100, nil
     local options = {}
-    local summary, historySummary, runSummary
+    local summary, historySummary, runSummary, depthSummary
     local statsPath = folder .. "/dungeon-runs.json"
     local stats = {schema=1, results={}}
     local statsError, statsDirty, retrySave
@@ -55,7 +55,73 @@ return function(ctx)
         for _,v in ipairs(stats.results) do if v=="W" then wins+=1 end end
         return {wins=wins,losses=n-wins,total=n,rate=if n>0 then 100*wins/n else 0}
     end
+    -- A stage-3 win remains a win. Keep depth data separate from that counter.
+    stats.depth=stats.depth or {}
+    local function depthTotals()
+        local t={runs=0,reached4=0,reached5=0,cleared5=0,best=0}
+        for _,entry in ipairs(stats.depth) do
+            if entry.stage>=4 then t.reached4+=1 end
+            if entry.stage>=5 then t.reached5+=1 end
+            if entry.cleared5 then t.cleared5+=1 end
+            t.runs+=1
+            t.best=math.max(t.best,entry.stage)
+        end
+        return t
+    end
+    local function trackDepth(s,entered)
+        local r=s.run
+        local stage=r and tonumber(r.stage)
+        local last=stats.depth[#stats.depth]
+        if not r or not r.endless or not stage then
+            if last and not last.closed and (entered or s.ready==true) then
+                last.closed=true
+                statsDirty=true
+            end
+            return
+        end
+        if entered or not last or last.map~=s.dungeonKey or stage<last.stage
+            or (last.closed and not r.concluded) then
+            last={id=http:GenerateGUID(false),map=s.dungeonKey,stage=stage,stages={},
+                source=if state.enabled then "auto" else "manual",version=ctx.version}
+            table.insert(stats.depth,last)
+            if #stats.depth>20 then table.remove(stats.depth,1) end
+            statsDirty=true
+        end
+        local function snapshot()
+            local cards={}
+            for i,v in ipairs(r.deck or {}) do
+                cards[i]={id=v.id,border=P.border(v),hp=if v.dead then 0 else v.hp}
+            end
+            return {at=workspace:GetServerTimeNow(),lives=r.lives,coins=r.coins,cards=cards}
+        end
+        local key=tostring(stage)
+        if not last.stages[key] then
+            last.stage=stage
+            last.stages[key]={entry=snapshot()}
+            last.cleared5=stage>=6
+            statsDirty=true
+        end
+        local st=last.stages[key]
+        if not r.inFight and not r.concluded and not st.beforeBoss then
+            for _,id in ipairs(r.reachable or {}) do
+                local n=(r.nodes or {})[id]
+                if n and n.t=="boss" then
+                    st.beforeBoss=snapshot()
+                    statsDirty=true
+                    break
+                end
+            end
+        end
+        if r.concluded and not last.closed then
+            st.final=snapshot()
+            last.closed=true
+            last.reason=r.endReason
+            if stage==5 and r.endReason=="cleared" then last.cleared5=true end
+            statsDirty=true
+        end
+    end
     local function trackRun(s, entered)
+        trackDepth(s,entered)
         local r=s.run
         local stage=r and tonumber(r.stage)
         local marker=stats.counted
@@ -115,6 +181,11 @@ return function(ctx)
         lastRender = os.clock()
         if not statsError then flushStats() end
         local t=totals()
+        local depth=depthTotals()
+        if depthSummary then
+            depthSummary:SetDesc(("Reached S4: %d | Reached S5: %d | Cleared S5: %d\nBest stage: %d | Endless runs observed: %d/20 (includes current run)"):format(
+                depth.reached4,depth.reached5,depth.cleared5,depth.best,depth.runs))
+        end
         runSummary:SetDesc(("Wins: %d   |   Losses: %d   |   Win rate: %s\nRuns: %d / 20   •   Clear stage 3 to win.%s"):format(
             t.wins,t.losses,if t.total>0 then ("%.1f%%"):format(t.rate) else "--",t.total,
             if statsError then "\n"..statsError elseif statsDirty then "\nSave pending. Retrying..." else ""))
@@ -147,6 +218,7 @@ return function(ctx)
     end
     local function optionsFor(s)
         local opts = table.clone(state.settings)
+        opts.push=opts.push and s.run~=nil and s.run.endless==true
         opts.dungeon = if s.run then s.dungeonKey or opts.dungeon else opts.dungeon
         return opts
     end
@@ -217,7 +289,7 @@ return function(ctx)
         end
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
-        local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+        local battle = {source = if runId then "manual" else "auto", runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), key = http:GenerateGUID(false), dungeon = s.dungeonKey,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
             version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
@@ -229,7 +301,7 @@ return function(ctx)
     end
     local function logDecision(s, action, source, runId)
         local r = s.run or {}
-        local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
+        local entry = {source = source, runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
             reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
             action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
@@ -514,8 +586,11 @@ return function(ctx)
     local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 4, Min = 1, Max = 4, Rounding = 0})
     levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 4)) end)
     options.bossLevel = levelOption
+    toggle("CCDungeonPush", "Endless: push past Stage 5", "push", true,
+        "Climb until defeat. Ignore End on entering stage in Endless. Boss level caps: 3 / 2 / 1 from Stage 3 onward.")
+    depthSummary=tab:AddParagraph({Title="Endless depth",Content="Waiting for an Endless run"})
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
-        Description = "4 = finish stage 3 and end immediately upon entering stage 4. Works with Endless stages 4, 5 and beyond. 0 = disabled.",
+        Description = "Ignored in Endless push mode. Otherwise 4 ends on entering stage 4. 0 disables Auto End.",
         Default = "0", Placeholder = "0, 1, 2, 3, 4, 5, ...", Finished = true})
     endOption:OnChanged(function(v)
         local n = tonumber(v)
@@ -541,7 +616,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Boss caps: 4 in stages 1-2, 2 from stage 3. Injuries lower difficulty."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push focuses upgrades on two healthy carries."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
@@ -551,7 +626,7 @@ return function(ctx)
     function state.exportHistory()
         local exported = folder .. "/dungeon-history-export.json"
         if saveHistory(true) then
-            local copy = table.clone(history); copy.seen = nil
+            local copy = table.clone(history); copy.seen = nil; copy.endlessDepth=stats.depth
             local ok, err = pcall(writefile, exported, http:JSONEncode(copy))
             state.storage = if ok then "Attach workspace/" .. exported .. " in chat." else "Export failed: " .. tostring(err)
             render(true)
@@ -575,11 +650,11 @@ return function(ctx)
     end
     function state.status()
         local s, r = state.server or {}, state.server and state.server.run
-        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat, runStats=totals(),
+        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat, runStats=totals(),endlessDepth=depthTotals(),push=state.settings.push,
             attempts = s.attempts, endlessNext = s.endlessNext, actions = state.actions,
             stage = r and r.stage, lives = r and r.lives, inFight = r and r.inFight, lastChoice = state.lastChoice,
             manual = state.settings.manual, decisions = #history.decisions, recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
-            endOnStage = state.settings.endAt, bossLevel = state.settings.bossLevel,
+            endOnStage = if state.settings.push and r and r.endless then 0 else state.settings.endAt, bossLevel = state.settings.bossLevel,
             selectedDungeon = state.settings.dungeon, fates = state.settings.fates,
             protectDaily = state.settings.protect, lastRejection = state.lastRejection}
     end

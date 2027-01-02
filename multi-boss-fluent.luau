@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.66"
+local SCRIPT_VERSION = "1.67"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -3390,10 +3390,94 @@ local function abilityScore(card, defs)
     score = (if support then supportRatings[d.name] else if helper then rearRatings[d.name] else carryRatings[d.name]) or score
     return score
 end
+-- Neko's observations are priors, not individual win probabilities.
+local function pushing(run,opts)
+    return opts and opts.push and run.endless==true
+end
+local deepRatings={["Celeb 17"]=342,["Desert Warlord"]=348,["Fairy Queen"]=316,
+    ["Queen Of Nazarick"]=322,["Sorcerer King"]=287,["Blue Judas"]=275,["Double seven"]=291,
+    ["Guardian Of Secrets"]=332,["Sovereign of Dawn"]=329,["Magic Emperor"]=317,["Buddha Admiral"]=310,["Blue Judas (Serious)"]=282}
+local function anchors(run,defs)
+    local list={}
+    for i,c in ipairs(run.deck or {}) do
+        if excluded(c,defs) or P.rear(c,defs) or retreatOpener(c,defs) then continue end
+        local name=P.definition(c,defs).name
+        local tier=P.border(c)
+        local rating=deepRatings[name] or abilityScore(c,defs)
+        if name=="Blue Judas" or name=="Blue Judas (Serious)" or rating<275 then continue end
+        local hp=if c.dead then 0 else math.clamp(tonumber(c.hp) or 1,0,1)
+        local bonus=if tier==5 then 130 elseif tier>=2 then tier*21 else tier*4
+        table.insert(list,{i=i,name=name,hp=hp,tier=tier,score=rating+bonus})
+    end
+    table.sort(list,function(a,b)return a.score>b.score or (a.score==b.score and a.i<b.i) end)
+    return list
+end
+-- Compare the best two projects by invested borders before starting a third.
+local function pushReward(run,defs,config,cap)
+    local pair=anchors(run,defs)
+    local stage=run.stage or 1
+    local heal=(tonumber(run.respiteLeft) or 0)>0
+    local revive=(tonumber(run.reviveLeft) or config.REVIVE_REWARD_PER_STAGE or 0)>0
+    local function choice(option,v)
+        return {key="DungeonRewardPick",args={{option=option,target=v.i}},note=option.." | "..v.name}
+    end
+    if heal then
+        for i=1,math.min(2,#pair) do
+            local v=pair[i]
+            if v.hp>0 and v.hp<0.4 then return choice("respite",v) end
+        end
+    end
+    if revive then
+        for i=1,math.min(2,#pair) do
+            if pair[i].hp==0 and run.deck[pair[i].i].dead then return choice("revive",pair[i]) end
+        end
+    end
+    if heal then
+        local limit=if stage>=3 then 0.82 elseif stage==2 then 0.65 else 0.45
+        for i=1,math.min(2,#pair) do
+            local v=pair[i]
+            if v.hp>0 and v.hp<limit then return choice("respite",v) end
+        end
+    end
+    local live=0
+    for _,v in ipairs(run.deck or {}) do
+        if not excluded(v,defs) and not v.dead and (v.hp or 1)>0 then live+=1 end
+    end
+    if live<5 and revive then return end
+    for i=1,math.min(2,#pair) do
+        local v=pair[i]
+        if v.hp>=0.5 and v.tier<cap then return choice("upgrade",v) end
+    end
+end
+local function pairSupports(payload,targets,supports,run,defs)
+    -- Assign to the strongest healthy attackers first. A stable tie keeps the current pairing.
+    local used={}
+    for rank,target in ipairs(targets) do
+        local slot=table.find(payload.atk,target.i)
+        local name=P.definition(target.c,defs).name
+        local bestId,high=nil,-math.huge
+        for _,v in ipairs(supports) do
+            if used[v.i] then continue end
+            local support=P.definition(run.supDeck[v.i],defs).name
+            local score=v.score
+            if support=="Witch of Envy" and rank==1 then score+=1000 end
+            if support=="Magic Library" and (name=="Noir" or name=="Cosmic Entity") then score+=75 end
+            if support=="Ninja Mice" and (name=="Golden Girl" or name=="Blood Reaper") then score+=65 end
+            if support=="Cavalry Captain" and slot==1 then score+=38 end
+            if support=="Calligraphy Brush" and (target.c.hp or 1)<0.55 then score+=86 end
+            if support=="Holy Sword" and slot<#targets and rank>2 then score+=78 end
+            if payload.sup[slot]==v.i then score+=3 end
+            if score>high then bestId,high=v.i,score end
+        end
+        payload.sup[slot]=bestId
+        if bestId then used[bestId]=true end
+    end
+end
+
 function P.score(card, defs, opts, deck, includeHP)
     if excluded(card,defs) then return -1 end
     local helper = P.rear(card, defs)
-    local score = abilityScore(card, defs) * (1 + P.border(card) * 0.15)
+    local score = ((opts.push and deepRatings[P.definition(card,defs).name]) or abilityScore(card, defs)) * (1 + P.border(card) * 0.15)
     if includeHP then
         if card.dead == true or (tonumber(card.hp) or 1) <= 0 then return -1 end
         score *= 0.6 + 0.4 * math.clamp(tonumber(card.hp) or 1, 0, 1)
@@ -3469,6 +3553,7 @@ function P.fateSlot(run, opts, config)
     return slot, wanted
 end
 function P.team(run, defs, opts, boss, previous, losses)
+    local deep=pushing(run,opts)
     local late = (tonumber(run.stage) or 1) >= 2
     local retries = if late then (losses or 0) else 0
     local combat, rear, supports = {}, {}, {}
@@ -3500,6 +3585,18 @@ function P.team(run, defs, opts, boss, previous, losses)
         end
     end
     local take = math.min(5 - reserve, #combat)
+    if deep and retries>=2 and take>=2 and #combat>take then
+        -- Avoid sacrificing either core slot. Replace a third frontliner or one of three helpers.
+        if take==2 and reserve>=3 then
+            take+=1
+        elseif take>2 then
+            local replacement=combat[take+1]
+            if (replacement.c.hp or 1)>=0.65 and replacement.score>=combat[take].score*0.7 then
+                combat[take],combat[take+1]=replacement,combat[take]
+            end
+        end
+    end
+    if deep and take<=2 and #combat>take and scout and table.find(combat,scout)>take then scout=nil end
     if scout and take >= 2 and table.find(combat,scout)>take then
         table.remove(combat,table.find(combat,scout))
         table.insert(combat,take,scout)
@@ -3538,6 +3635,18 @@ function P.team(run, defs, opts, boss, previous, losses)
         if a.score == b.score then return a.i < b.i end
         return if boss then a.score > b.score else a.score < b.score
     end)
+    if deep and take>=2 then
+        local front
+        for i,v in ipairs(chosen) do
+            if i>take then break end
+            local name=P.definition(v.c,defs).name
+            local hp=v.c.hp or 1
+            if not boss and (name=="Blue Judas" or name=="Blue Judas (Serious)") and hp>=0.5 then front=i; break end
+            if boss and hp>=0.55 and not front then front=i end
+            if not boss and hp>=0.6 and not front then front=i end
+        end
+        if front then table.insert(chosen,1,table.remove(chosen,front)) end
+    end
     -- Preserve the regular opening. Change the front pair on a late retry,
     -- including when the map forces the same encounter.
     if retries > 0 and take >= 2 then
@@ -3630,6 +3739,7 @@ function P.team(run, defs, opts, boss, previous, losses)
             end
         end
     end
+    if deep then pairSupports(payload,targets,supports,run,defs) end
     return payload
 end
 function P.sameTeam(a, b)
@@ -3657,7 +3767,8 @@ function P.pick(offer, run, defs, opts, support, previous)
         for _, c in ipairs(deck) do
             if excluded(c,defs) then continue end
             local name=P.definition(c,defs).name
-            if not owned[name] and (carryRatings[name] or 0)>=325 then core+=1 end
+            if not owned[name] and (carryRatings[name] or (pushing(run,opts) and deepRatings[name]) or 0)>=325
+                and not P.rear(c,defs) then core+=1 end
             if name then owned[name]=true end
             if sustainCarry(name) then hasSustain=true end
             if not c.dead and (c.hp or 1) > 0 then alive += 1 end
@@ -3694,7 +3805,8 @@ function P.pick(offer, run, defs, opts, support, previous)
         if not support and not owned[name] then score+=partnerBonus(name,hasSustain) end
         -- A filler or retreat opener does not fill a carry slot. Keep the full
         -- deck replacement check below even when a preferred carry appears.
-        if not support and core<2 and not owned[name] and (carryRatings[name] or 0)>=325
+        if not support and core<2 and not owned[name] and not P.rear(card,defs)
+            and (carryRatings[name] or (pushing(run,opts) and deepRatings[name]) or 0)>=325
             and (not preferredScore or score>preferredScore) then
             preferredIdx,preferredScore,preferredCard=i,score,card
         end
@@ -3746,6 +3858,10 @@ function P.pick(offer, run, defs, opts, support, previous)
             and run.pendingHand == offer and not (run.draft and (run.draft.remaining or 0) > 0)
         local replace, lowest
         for i, c in ipairs(deck) do
+            if pushing(run,opts) and not support then
+                local name=P.definition(c,defs).name
+                if (carryRatings[name] or 0)>=325 or (deepRatings[name] or 0)>=315 then continue end
+            end
             if protected[i] or (not support and P.definition(c,defs).name=="Cosmic Entity") then continue end
             local swapHelper = P.rear(c, defs) and P.rear(bestCard, defs)
             if support or (P.border(c) == 0 and (not P.rear(c, defs) or swapHelper)) then
@@ -3789,13 +3905,18 @@ function P.bossLevel(run, opts, defs, memory)
     local stage = tonumber(run.stage) or 1
     local cap = math.min(math.clamp(tonumber(opts.bossLevel) or 4, 1, 4),
         (memory.bossCaps or {})[stage] or 4, if stage >= 3 then 2 else 4)
+    if pushing(run,opts) then
+        local top,alive,health=readiness(run,defs)
+        if stage>=3 or alive<5 or health<0.85 or (run.lives or 3)<3 or top[1].hp<0.8 then return 1 end
+        return math.min(cap,if stage==1 then 3 else 2)
+    end
     if stage < 2 then return cap end
     local top, alive, health = readiness(run, defs)
     if alive < 5 or health < 0.65 or top[1].hp == 0 or run.lives == 1 then return 1 end
     if health < 0.85 or top[1].hp < 0.65 or run.lives == 2 then return if stage >= 3 then 1 else math.min(cap, 2) end
     return cap
 end
-function P.path(run, defs, memory)
+function P.path(run, defs, memory, opts)
     local stage = tonumber(run.stage) or 1
     local early = stage <= 2
     local seekShop = stage == 2 and (run.coins or 0) >= 20
@@ -3808,6 +3929,17 @@ function P.path(run, defs, memory)
             for i=1,5 do if top[i].hp < 0.6 then early=false; break end end
         end
     end
+    local deep=pushing(run,opts)
+    local urgent=false
+    if deep then
+        local top,alive,health=readiness(run,defs)
+        local pair=anchors(run,defs)
+        urgent=alive<5 or health<0.78 or (run.lives or 3)<2
+        for i=1,math.min(2,#pair) do if pair[i].hp<0.72 then urgent=true end end
+        early=early and not urgent and health>=0.88 and (run.lives or 3)>=3 and usableSupportCount(run,defs)<5
+            and not (memory and memory.lossStage==stage and (memory.lossStreak or 0)>0)
+    end
+    local deficit=if early and deep then 5-usableSupportCount(run,defs) else 0
     local nodes, memo, visiting = run.nodes or {}, {}, {}
     local function better(a,b)
         if not a then return false end
@@ -3838,6 +3970,14 @@ function P.path(run, defs, memory)
                     tail[2] + recovery,
                     math.max(tail[3], stock), tail[4] + shop,
                     tail[5] + (if run.stage == 1 and n.t == "normal" then 3 elseif n.t == "mystery" then 2 elseif n.t == "shop" then 1 else 0)}
+                if deep then
+                    local eliteGain=if early then math.min(1,deficit-tail[1]) else -1
+                    score[1]=tail[1]+(if n.t=="elite" then eliteGain else 0)
+                    local merchant=if n.t=="shop" and not n.used and (run.coins or 0)>=20 then 1 else 0
+                    score[2]=tail[2]+fire*(if urgent then 9 elseif stage>=3 then 4 else 1)
+                        +merchant*2+shop*(if urgent then 1 else 3)
+                    if urgent and depth==0 then score[2]+=fire*12+merchant*6 end
+                end
                 if better(score, best) then best = score end
             end
         end
@@ -3859,7 +3999,7 @@ function P.path(run, defs, memory)
     end
     return bestId or (run.reachable or {})[1]
 end
-function P.shop(run, config, defs)
+function P.shop(run, config, defs, opts)
     local buys, coins = (run.shop or {}).buys or {}, tonumber(run.coins) or 0
     local function can(key, cap)
         local item = (config.SHOP_ITEMS or {})[key]
@@ -3867,6 +4007,12 @@ function P.shop(run, config, defs)
         return cost and cost > 0 and coins >= cost and (not cap or (tonumber(buys[key]) or 0) < cap)
     end
     local stage = run.stage or 1
+    if can("respite") and pushing(run,opts) then
+        local pair=anchors(run,defs)
+        for i=1,math.min(2,#pair) do
+            if pair[i].hp<(if stage>=3 then 0.85 else 0.65) then return "respite" end
+        end
+    end
     if can("respite") then
         local top, alive = readiness(run, defs or {})
         if stage >= 2 and top[1] and top[1].hp < (if stage>=3 then 0.8 else 0.65) then return "respite" end
@@ -3894,7 +4040,7 @@ function P.shop(run, config, defs)
     if can("buff", config.BUFF_BUY_CAP or 8) then
         -- Keep one heal for a later merchant instead of spending the last
         -- coins on a buff. The current shop and spent shops do not count.
-        if stage >= 3 and can("respite") then
+        if (stage >= 3 or (pushing(run,opts) and stage==2)) and can("respite") then
             local function price(item)
                 return tonumber(if type(item) == "table" then item.cost or item.price else item)
             end
@@ -3933,16 +4079,21 @@ function P.plan(state, opts, defs, config, memory)
         end
         return nil, "Selected dungeon is locked or unavailable"
     end
+    if opts.push and not run.endless then opts=table.clone(opts); opts.push=false end
     if run.inFight then return nil, "Dungeon battle in progress" end
     if run.concluded then
         return action("DungeonAckEnd", {}, "Finish run; continue automatically")
     end
     local endAt = math.clamp(math.floor(tonumber(opts.endAt) or 0), 0, 9999)
-    if endAt > 0 and (tonumber(run.stage) or 0) >= endAt then
+    if not pushing(run,opts) and endAt > 0 and (tonumber(run.stage) or 0) >= endAt then
         return action("DungeonAbandon", {}, "End on entering stage " .. endAt .. "; keep earned rewards")
     end
     if run.pendingReward then
         local cap = #(config.BORDER_ORDER or {1,2,3,4,5,6}) - 1
+        if pushing(run,opts) then
+            local reward=pushReward(run,defs,config,cap)
+            if reward then return reward end
+        end
         local maxed,healthyMaxed,hasSustain = 0,0,false
         local project,projectPower,fallenProject,priorityAlive
         for i,c in ipairs(run.deck or {}) do
@@ -4080,15 +4231,26 @@ function P.plan(state, opts, defs, config, memory)
                 count += 1; injured = i
             end
         end
+        if pushing(run,opts) then
+            local pair=anchors(run,defs)
+            for i=1,math.min(2,#pair) do
+                local v=pair[i]
+                if v.hp==0 then return action("DungeonRestPick", {{option="revive",target=v.i}}, "Rest: revive "..v.name) end
+            end
+            for i=1,math.min(2,#pair) do
+                local v=pair[i]
+                if v.hp<0.55 then return action("DungeonRestPick", {{option="heal",target=v.i}}, "Rest: protect "..v.name) end
+            end
+        end
         if revive then return action("DungeonRestPick", {{option = "revive", target = revive}}, "Rest: revive strongest fallen card") end
         if count == 1 then return action("DungeonRestPick", {{option = "heal", target = injured}}, "Rest: heal injured card") end
         return action("DungeonRestPick", {{option = "team"}}, "Rest: heal team")
     end
     if type(run.shop) == "table" then
-        local item = P.shop(run, config, defs)
+        local item = P.shop(run, config, defs, opts)
         if item then return action("DungeonShopBuy", {item, 0}, "Merchant: " .. item) end
     end
-    local nodeId = P.path(run, defs, memory)
+    local nodeId = P.path(run, defs, memory, opts)
     if not nodeId then return nil, "Waiting for reachable nodes / server update" end
     local node = (run.nodes or {})[nodeId]
     if not node then return nil, "Unreadable dungeon node" end
@@ -4150,7 +4312,7 @@ return function(ctx)
     local lastFingerprint, repeats, uncertain = nil, 0, nil
     local travelled, lastRender, lastRendered = false, -100, nil
     local options = {}
-    local summary, historySummary, runSummary
+    local summary, historySummary, runSummary, depthSummary
     local statsPath = folder .. "/dungeon-runs.json"
     local stats = {schema=1, results={}}
     local statsError, statsDirty, retrySave
@@ -4183,7 +4345,73 @@ return function(ctx)
         for _,v in ipairs(stats.results) do if v=="W" then wins+=1 end end
         return {wins=wins,losses=n-wins,total=n,rate=if n>0 then 100*wins/n else 0}
     end
+    -- A stage-3 win remains a win. Keep depth data separate from that counter.
+    stats.depth=stats.depth or {}
+    local function depthTotals()
+        local t={runs=0,reached4=0,reached5=0,cleared5=0,best=0}
+        for _,entry in ipairs(stats.depth) do
+            if entry.stage>=4 then t.reached4+=1 end
+            if entry.stage>=5 then t.reached5+=1 end
+            if entry.cleared5 then t.cleared5+=1 end
+            t.runs+=1
+            t.best=math.max(t.best,entry.stage)
+        end
+        return t
+    end
+    local function trackDepth(s,entered)
+        local r=s.run
+        local stage=r and tonumber(r.stage)
+        local last=stats.depth[#stats.depth]
+        if not r or not r.endless or not stage then
+            if last and not last.closed and (entered or s.ready==true) then
+                last.closed=true
+                statsDirty=true
+            end
+            return
+        end
+        if entered or not last or last.map~=s.dungeonKey or stage<last.stage
+            or (last.closed and not r.concluded) then
+            last={id=http:GenerateGUID(false),map=s.dungeonKey,stage=stage,stages={},
+                source=if state.enabled then "auto" else "manual",version=ctx.version}
+            table.insert(stats.depth,last)
+            if #stats.depth>20 then table.remove(stats.depth,1) end
+            statsDirty=true
+        end
+        local function snapshot()
+            local cards={}
+            for i,v in ipairs(r.deck or {}) do
+                cards[i]={id=v.id,border=P.border(v),hp=if v.dead then 0 else v.hp}
+            end
+            return {at=workspace:GetServerTimeNow(),lives=r.lives,coins=r.coins,cards=cards}
+        end
+        local key=tostring(stage)
+        if not last.stages[key] then
+            last.stage=stage
+            last.stages[key]={entry=snapshot()}
+            last.cleared5=stage>=6
+            statsDirty=true
+        end
+        local st=last.stages[key]
+        if not r.inFight and not r.concluded and not st.beforeBoss then
+            for _,id in ipairs(r.reachable or {}) do
+                local n=(r.nodes or {})[id]
+                if n and n.t=="boss" then
+                    st.beforeBoss=snapshot()
+                    statsDirty=true
+                    break
+                end
+            end
+        end
+        if r.concluded and not last.closed then
+            st.final=snapshot()
+            last.closed=true
+            last.reason=r.endReason
+            if stage==5 and r.endReason=="cleared" then last.cleared5=true end
+            statsDirty=true
+        end
+    end
     local function trackRun(s, entered)
+        trackDepth(s,entered)
         local r=s.run
         local stage=r and tonumber(r.stage)
         local marker=stats.counted
@@ -4243,6 +4471,11 @@ return function(ctx)
         lastRender = os.clock()
         if not statsError then flushStats() end
         local t=totals()
+        local depth=depthTotals()
+        if depthSummary then
+            depthSummary:SetDesc(("Reached S4: %d | Reached S5: %d | Cleared S5: %d\nBest stage: %d | Endless runs observed: %d/20 (includes current run)"):format(
+                depth.reached4,depth.reached5,depth.cleared5,depth.best,depth.runs))
+        end
         runSummary:SetDesc(("Wins: %d   |   Losses: %d   |   Win rate: %s\nRuns: %d / 20   •   Clear stage 3 to win.%s"):format(
             t.wins,t.losses,if t.total>0 then ("%.1f%%"):format(t.rate) else "--",t.total,
             if statsError then "\n"..statsError elseif statsDirty then "\nSave pending. Retrying..." else ""))
@@ -4275,6 +4508,7 @@ return function(ctx)
     end
     local function optionsFor(s)
         local opts = table.clone(state.settings)
+        opts.push=opts.push and s.run~=nil and s.run.endless==true
         opts.dungeon = if s.run then s.dungeonKey or opts.dungeon else opts.dungeon
         return opts
     end
@@ -4345,7 +4579,7 @@ return function(ctx)
         end
         for slot, idx in ipairs((r.team or {}).atk or {}) do add((r.deck or {})[idx], slot, "attack") end
         for slot, idx in pairs((r.team or {}).sup or {}) do add((r.supDeck or {})[idx], tonumber(slot), "attached support") end
-        local battle = {source = if runId then "manual" else "auto", runId = runId, key = http:GenerateGUID(false), dungeon = s.dungeonKey,
+        local battle = {source = if runId then "manual" else "auto", runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), key = http:GenerateGUID(false), dungeon = s.dungeonKey,
             node = action.args[1].nodeId, stage = tonumber(r.stage) or 1, encounter = n and n.t or "unknown",
             version = ctx.version, endless = r.endless,
             level = level, lives = r.lives, wins = tonumber(r.wins) or 0, startedAt = workspace:GetServerTimeNow(),
@@ -4357,7 +4591,7 @@ return function(ctx)
     end
     local function logDecision(s, action, source, runId)
         local r = s.run or {}
-        local entry = {source = source, runId = runId, version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
+        local entry = {source = source, runId = runId or (r.endless and stats.depth[#stats.depth] and stats.depth[#stats.depth].id), version = ctx.version, reviveLeft = r.reviveLeft, respiteLeft = r.respiteLeft,
             reachable = if action.key == "DungeonNodeSelect" then r.reachable else nil, at = workspace:GetServerTimeNow(), dungeon = s.dungeonKey,
             action = action.key, args = action.args, reason = action.note, stage = r.stage, endless = r.endless,
             lives = r.lives, coins = r.coins, fates = r.slots, deck = r.deck, supports = r.supDeck,
@@ -4642,8 +4876,11 @@ return function(ctx)
     local levelOption = tab:AddSlider("CCDungeonBossLevel", {Title = "Maximum boss level", Default = 4, Min = 1, Max = 4, Rounding = 0})
     levelOption:OnChanged(function(v) memory.bossCaps = {}; onSetting("bossLevel", math.clamp(math.floor(v), 1, 4)) end)
     options.bossLevel = levelOption
+    toggle("CCDungeonPush", "Endless: push past Stage 5", "push", true,
+        "Climb until defeat. Ignore End on entering stage in Endless. Boss level caps: 3 / 2 / 1 from Stage 3 onward.")
+    depthSummary=tab:AddParagraph({Title="Endless depth",Content="Waiting for an Endless run"})
     local endOption = tab:AddInput("CCDungeonEndOnStage", {Title = "End on entering stage",
-        Description = "4 = finish stage 3 and end immediately upon entering stage 4. Works with Endless stages 4, 5 and beyond. 0 = disabled.",
+        Description = "Ignored in Endless push mode. Otherwise 4 ends on entering stage 4. 0 disables Auto End.",
         Default = "0", Placeholder = "0, 1, 2, 3, 4, 5, ...", Finished = true})
     endOption:OnChanged(function(v)
         local n = tonumber(v)
@@ -4669,7 +4906,7 @@ return function(ctx)
         options["fate_" .. key] = option
     end
     tab:AddParagraph({Title = "Fate rerolls", Content = "Empty preferences use card ratings. One free opening reroll targets the largest improvement. Selected preferences take priority."})
-    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Boss caps: 4 in stages 1-2, 2 from stage 3. Injuries lower difficulty."})
+    tab:AddParagraph({Title = "Team and route", Content = "Automatic carry, rear helper and support selection. Stage 2: seek elites when healthy, recover before the boss. Stage 3+: avoid elites and seek campfires. Injuries lower boss difficulty. Endless push focuses upgrades on two healthy carries."})
     toggle("CCDungeonRecord", "Record dungeon history", "record", true,
         "Save choices, offers, teams, Fates and battle results locally. Export the file for manual review; ratings never change automatically.")
     toggle("CCDungeonManual", "Record Manual Runs", "manual", false,
@@ -4679,7 +4916,7 @@ return function(ctx)
     function state.exportHistory()
         local exported = folder .. "/dungeon-history-export.json"
         if saveHistory(true) then
-            local copy = table.clone(history); copy.seen = nil
+            local copy = table.clone(history); copy.seen = nil; copy.endlessDepth=stats.depth
             local ok, err = pcall(writefile, exported, http:JSONEncode(copy))
             state.storage = if ok then "Attach workspace/" .. exported .. " in chat." else "Export failed: " .. tostring(err)
             render(true)
@@ -4703,11 +4940,11 @@ return function(ctx)
     end
     function state.status()
         local s, r = state.server or {}, state.server and state.server.run
-        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat, runStats=totals(),
+        return {enabled = state.enabled, halted = state.halted, note = state.note, ownsCombat = state.ownsCombat, runStats=totals(),endlessDepth=depthTotals(),push=state.settings.push,
             attempts = s.attempts, endlessNext = s.endlessNext, actions = state.actions,
             stage = r and r.stage, lives = r and r.lives, inFight = r and r.inFight, lastChoice = state.lastChoice,
             manual = state.settings.manual, decisions = #history.decisions, recordedBattles = history.battles, storage = state.storage, bossCaps = memory.bossCaps,
-            endOnStage = state.settings.endAt, bossLevel = state.settings.bossLevel,
+            endOnStage = if state.settings.push and r and r.endless then 0 else state.settings.endAt, bossLevel = state.settings.bossLevel,
             selectedDungeon = state.settings.dungeon, fates = state.settings.fates,
             protectDaily = state.settings.protect, lastRejection = state.lastRejection}
     end

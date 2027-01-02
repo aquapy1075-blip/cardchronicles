@@ -219,7 +219,7 @@ local _,abandoned=early.results()
 check(abandoned==1,'Entering stage 2 ends run after stage 1 boss win')
 early.stop()
 for _,target in ipairs({4,5}) do
-    local endless=fixture({enabled=true,travel=false,endAt=tostring(target)})
+    local endless=fixture({enabled=true,travel=false,push=false,endAt=tostring(target)})
     endless.server.attempts=0;endless.server.endlessNext=true
     for _=1,200 do
         endless.step()
@@ -315,3 +315,21 @@ r.team={};m.step()
 check(m.runtime.status().decisions==count,'Manual off stops capture')
 m.stop()
 print('PASS: '..checks..' runtime checks, three-stage simulation, retry, early end, export and protected restart')
+
+local push=fixture({enabled=true,travel=false,endAt='4'})
+push.server.attempts=0;push.server.endlessNext=true
+for i=1,300 do
+    push.step()
+    local status=push.runtime.status()
+    assert(not status.halted,status.note)
+    local r=push.server.run
+    if r and r.stage==5 then assert(status.endlessDepth.cleared5==0) end
+    if r and r.stage==7 then break end
+end
+local status=push.runtime.status()
+local _,abandonedPush=push.results()
+assert(push.server.run.stage==7 and status.push and abandonedPush==0)
+assert(status.endlessDepth.runs==1 and status.endlessDepth.cleared5==1 and status.runStats.wins==1)
+for i=3,6 do assert(push.server.run.bossResults[i].difficulty==1) end
+push.stop()
+print("PASS Endless push reaches Stage 7 without early end, counts a single Stage 5 clear")
