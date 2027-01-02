@@ -1,17 +1,20 @@
 -- One worker per script. No requests until explicitly enabled.
 return function(ctx)
     local P,tab,packets=ctx.policy,ctx.tab,ctx.packets
-    local core=tab:AddToggle("CCTournamentCore",{Title="Core team",Default=true,
+    local adaptive=tab:AddToggle("CCTournamentAdaptive",{Title="Adaptive DMG / Dodge",Default=true,
+        Description="Build from this bracket's weekly pool. Adjust on losses. Refund misplaced free stars only before entry."})
+    local favorite=tab:AddDropdown("CCTournamentFavorite",{Title="Carry and trait priority",Values={"Auto"},Default="Auto",Multi=false})
+    local core=tab:AddToggle("CCTournamentCore",{Title="Core team (Adaptive off)",Default=true,
         Description="Start with The Last Vampire, Majin Warrior, The Miracle, Restructurer and Mother Shadow. Rotate one high-stat attacker after losses."})
-    local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle",Default=false,
+    local preferMiracle=tab:AddToggle("CCPreferMiracle",{Title="Prefer The Miracle (Adaptive and Core off)",Default=false,
         Description="Only when Core team is off. Rotate openers, then try four cards. Allows Alchemy Circle and Pitou in slot 1."})
     local enable=tab:AddToggle("CCAutoTournament",{Title="Auto Tournament",Default=false,
-        Description="Week 24: Shining One to floor 600, manual drafts. Other weeks: top 2 with automatic drafts. Evolution only. Never resets stars."})
+        Description="Week 24: floor 600. Other weeks: top 2. Picks open drafts only. No rerolls."})
     local status=tab:AddParagraph({Title="Tournament status",Content="Off"})
     local progress=tab:AddParagraph({Title="Bracket standings",Content="Waiting for a leaderboard update."})
     local upgrades=tab:AddParagraph({Title="Tournament upgrades",Content="Waiting for draft milestones."})
     local team=tab:AddParagraph({Title="Lineup and supports",Content="Waiting for the weekly pool."})
-    local gear=tab:AddParagraph({Title="Tournament loadout",Content="Evolution • Damage first • No star resets"})
+    local gear=tab:AddParagraph({Title="Tournament loadout",Content="DMG / Dodge | Waiting for weekly pool"})
     local learning=tab:AddParagraph({Title="Recent attempts",Content="No tracked results yet."})
     local memory,week,rank,cut,boardTime,defs,axis
     local pending,rankChecked,unconfirmed,failed={},false,0,0
@@ -19,6 +22,40 @@ return function(ctx)
     local waveFloor,match,shortRejected
     local liveOffer,link
     local quietSince,lastFloor,resumeAfter=nil,nil,0
+    local poolKey
+    local function updatePool(s)
+        if not defs then defs,axis=ctx.cards() end
+        local choices,ids={"Auto"},{}
+        s.sinIds={}
+        for _,card in ipairs(s.pool or {}) do
+            local id=tonumber(card.id)
+            local d=defs[id]
+            if d and d.name~="Smoke Admiral" and d.name~="Kazuma" and d.name~="Kazutrash" then
+                if not (s.usedUp or {})[tostring(id)] and not (s.usedUp or {})[id] then
+                    table.insert(choices,d.name)
+                    ids[d.name]=id
+                end
+                if ctx.sin and ctx.sin(id) then s.sinIds[id]=true end
+            end
+        end
+        table.sort(choices,function(a,b) return a~=b and (a=="Auto" or (b~="Auto" and a<b)) end)
+        local key=table.concat(choices,"|")
+        if key~=poolKey then
+            favorite:SetValues(choices)
+            if not ids[favorite.Value] and favorite.Value~="Auto" and #choices>1 then favorite:SetValue("Auto") end
+            poolKey=key
+        end
+        s.adaptive=adaptive.Value
+        s.favoriteId=ids[favorite.Value]
+        s.preferred=if s.favoriteId and s.adaptive then favorite.Value else nil
+    end
+    tab:AddButton({Title="Refresh weekly cards",Callback=function()
+        local ok,s=pcall(function()return packets.TournamentGetState:Fire()end)
+        if ok and s and s.pool and ctx.alive() then
+            updatePool(s)
+            status:SetDesc("Weekly cards refreshed | Bracket "..tostring(s.bracketLabel or s.bracket))
+        else status:SetDesc("Weekly pool unavailable") end
+    end})
     local function live() return ctx.alive() and enable.Value==true end
     if ctx.results then
         ctx.results.defeat=function(state)
@@ -60,7 +97,7 @@ return function(ctx)
             return
         end
         gear:SetDesc(p.name.." • Carry: "..p.carry.."\nRelic: "..p.relic:sub(7)..
-            "\nDamage first • No star resets"..(if p.comparison then "\n"..p.comparison else ""))
+            "\nDMG / Dodge • Free stars only"..(if p.comparison then "\n"..p.comparison else ""))
     end
     local function call(name,arg)
         if not live() then return end
@@ -77,12 +114,13 @@ return function(ctx)
     end
     local function reset(s)
         week=s.week
-        local ok,data=pcall(ctx.load)
+        local ok,data=pcall(ctx.load,s.week,s.bracket)
         if ok and type(data)=="table" and data.week==week and data.bracket==s.bracket and type(data.recent)=="table" then
             memory=data
         else
             memory={week=week,bracket=s.bracket,recent={}}
         end
+        liveOffer=nil
         table.clear(pending)
         table.clear(drafts)
         waveFloor,match,shortRejected=nil,nil,nil
@@ -93,11 +131,7 @@ return function(ctx)
     -- The live popup can omit blocked options' reasons. Prefer the latest
     -- server row for each milestone, including after rerolls and rejections.
     local function draftRows(s)
-        if P.floorTarget(s) then
-            liveOffer=nil
-            upgrades:SetDesc("Manual drafts • No automatic picks or rerolls")
-            return {}
-        end
+        if s.draft and s.draft.enabled==false then return {} end
         local rows=table.clone((s.draft or {}).rows or {})
         local lines={}
         for _,row in ipairs(rows) do
@@ -105,7 +139,7 @@ return function(ctx)
             if liveOffer and liveOffer.milestone==id then liveOffer=nil end
             local state=drafts[id]
             local label=state and state.message or "Pending"
-            if row.taken and not (state and state.replacing and state.left==row.rerollsLeft) then
+            if row.taken then
                 label=tostring(row.taken)
                 for _,offer in ipairs(row.offers or {}) do
                     if offer.id==row.taken then label=offer.name or label; break end
@@ -114,37 +148,31 @@ return function(ctx)
             end
             table.insert(lines,("Floor %s • %s • %s rolls left"):format(id,label,row.rerollsLeft or 0))
         end
-        if liveOffer and liveOffer.week==week and liveOffer.milestone then
+        if liveOffer and liveOffer.week==week and liveOffer.milestone and (not liveOffer.bracket or liveOffer.bracket==s.bracket) then
             table.insert(rows,liveOffer)
             table.insert(lines,"Floor "..liveOffer.milestone.." • Awaiting server update")
         end
         upgrades:SetDesc(if #lines>0 then table.concat(lines,"\n") else "First upgrade at floor 25.")
-        -- Work backwards from the newest empty milestone before risking any
-        -- equipped upgrade. Do not reorder the server's own rows.
-        table.sort(rows,function(a,b)
-            if (not a.taken)~=(not b.taken) then return not not a.taken end
-            return a.milestone<b.milestone
-        end)
+        table.sort(rows,function(a,b) return a.milestone<b.milestone end)
         return rows
     end
     local function draft(s,p,rows)
-        local unfinished=false
         for i=#rows,1,-1 do
             local row=rows[i]
             local id=row.milestone
             if not id or not row.offers then continue end
-            if row.taken and (unfinished or (rank and rank<=P.targetRank)) then break end
-            if not row.taken and (tonumber(row.rerollsLeft) or 0)>0 then unfinished=true end
+            if row.taken then drafts[id]=nil; continue end
             local state=drafts[id]
-            if not state or state.left~=row.rerollsLeft or state.taken~=row.taken then
-                state={left=row.rerollsLeft,taken=row.taken,blocked={},nextAt=0}
+            local signature=""
+            for _,o in ipairs(row.offers) do signature..="/"..tostring(o.id)..":"..tostring(o.trait) end
+            if not state or state.signature~=signature or state.left~=row.rerollsLeft then
+                state={signature=signature,left=row.rerollsLeft,blocked={},nextAt=0}
                 drafts[id]=state
             end
-            if state.replacing then break end
             if ctx.now()<state.nextAt then continue end
             if not rules and ctx.draftRules then rules=ctx.draftRules() end
             local choice=P.draft(row,s,p,rules,state.blocked)
-            if not choice then
+            if not choice or not choice.option or choice.reroll then
                 if not row.taken then state.message="No suitable option • review manually" end
                 continue
             end
@@ -162,15 +190,9 @@ return function(ctx)
                 else
                     state.nextAt=ctx.now()+10
                 end
-            elseif choice.reroll then
-                state.replacing=row.taken~=nil and row.taken~=false
-                state.message="Checking new offers"
-                -- A successful reroll consumes a weekly charge. Do not spend
-                -- another until the server reports the new reroll balance.
-                state.nextAt=math.huge
             else
-                state.message="Verifying "..(selected.name or selected.id)
-                state.nextAt=ctx.now()+12
+                state.message="Verifying "..(selected.name or selected.id)..(if choice.card then " → "..defs[choice.card].name else "")
+                state.nextAt=math.huge
             end
             note("Floor "..id.." • "..state.message)
             return 2
@@ -210,7 +232,13 @@ return function(ctx)
             displayResults()
         end
         showPlan(memory.active)
-        local delay=draft(s,memory.active,rows)
+        local locked=table.clone(memory.active)
+        locked.targets=table.clone(s.deck.attack)
+        if s.adaptive then
+            local order=P.priority(s,defs,ctx.base,axis)
+            table.sort(locked.targets,function(a,b) return (order[a] or 0)>(order[b] or 0) end)
+        end
+        local delay=draft(s,locked,rows)
         if delay then quietSince=nil; return delay end
         if not standings(s) or not live() then return 5 end
         local mode=ctx.battle()
@@ -241,9 +269,11 @@ return function(ctx)
     end
     local function tick()
         local s=call("TournamentGetState")
+        if s then s=table.clone(s) end
         if not s or not live() then return 7 end
         if not s.enabled or not s.access or not s.week then note("Tournament closed or access unavailable"); return 30 end
         if not memory or week~=s.week or memory.bracket~=s.bracket then reset(s) end
+        updatePool(s)
         local rows=draftRows(s)
         local previous=memory.active
         local wasLocked=previous and previous.locked
@@ -274,8 +304,9 @@ return function(ctx)
         if not target and rank and rank<=P.targetRank then note("Top 2 reached • watching standings"); return 12 end
         if not s.submitOpen then note("Entries closed • waiting"); return 30 end
         if not s.ready then note("Waiting for Tournament readiness"); return 6 end
-        if not defs then defs,axis=ctx.cards() end
-        local waveKey=tostring(s.floor).."/"..tostring(s.runs).."/"..tostring(#(s.deaths or {}))
+        local deaths=s.deaths or {}
+        local waveKey=tostring(s.floor).."/"..tostring(s.runs).."/"..tostring((deaths[#deaths] or {}).t)
+            .."/"..tostring((s.loadout or {}).constUsed)
         for _,row in ipairs(rows) do waveKey..="/"..tostring(row.taken) end
         if ctx.matchup and waveKey~=waveFloor then
             local ok,info=pcall(ctx.matchup,s)
@@ -290,7 +321,15 @@ return function(ctx)
         if s.loadoutEnabled then
             if type(s.loadout)~="table" or type(s.loadout.const)~="table" then note("Waiting for loadout"); return 6 end
             local name,arg=P.nextGear(p,s.loadout)
+            if name=="TournamentConstRefund" and (s.deckLocked or not packets.TournamentConstRefund) then
+                note("Cannot refund this tree safely")
+                return 10
+            end
             if name then
+                if name=="TournamentConstRefund" and pending.action=="TournamentConstRefund/nil" then
+                    note("Waiting for free refund confirmation | Check Tournament stars")
+                    return 8
+                end
                 local signature=name.."/"..tostring(if type(arg)=="table" then arg.key.."/"..arg.level else arg)
                 if pending.action==signature and ctx.now()-pending.at<12 then
                     note("Waiting for loadout confirmation")

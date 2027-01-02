@@ -57,7 +57,7 @@ local waveApi={
             {def={id=43,name="Control Devil"},damage=6500,maxHp=13000}}
     end,
     FinalCardStats=function(atk,hp,id,axes,sup,stars)
-        assert(not sup and stars.HP_MAIN==5 and stars.DMG_MAIN==5)
+        assert(not sup and stars.HP_MAIN==nil and stars.DMG_MAIN==nil)
         return atk,hp
     end,
 }
@@ -142,7 +142,7 @@ assert(P.draft(row,s,first).option==2)
 row.offers[2].blocked="Taken"
 assert(P.draft(row,s,first).option==3)
 row.offers[3]=nil
-assert(P.draft(row,s,first).reroll)
+assert(P.draft(row,s,first).option==1)
 row.offers[2]={id="trait_draft",needsCard=true,tier="Mythic"}
 s.draft.traits["2"]="existing"
 assert(P.draft(row,s,first).card==first.targets[2])
@@ -154,17 +154,17 @@ local hundred={milestone=100,rerollsLeft=3,offers={{id="executioner",name="EXECU
 local check=state()
 check.draft.rows={{milestone=50,taken="momentum"},{milestone=75,taken="executioner"}}
 check.draft.totals={executePct=35}
-assert(P.draft(hundred,check,first,rules).reroll)
+assert(P.draft(hundred,check,first,rules).option==1)
 local lastRoll=table.clone(hundred)
 lastRoll.rerollsLeft=1
 assert(P.draft(lastRoll,check,first,rules).option==1)
 local duplicate=table.clone(hundred)
 duplicate.taken="executioner"
-assert(P.draft(duplicate,check,first,rules).reroll)
+assert(not P.draft(duplicate,check,first,rules))
 duplicate.rerollsLeft=1
 assert(not P.draft(duplicate,check,first,rules))
 local blocked={milestone=225,rerollsLeft=3,offers={{id="relic_echo",blocked="Max"},{id="contrarian",blocked="Conflict"},{id="momentum",blocked="Max"}}}
-assert(P.draft(blocked,check,first,rules).reroll)
+assert(not P.draft(blocked,check,first,rules))
 local keep={milestone=25,taken="attuned",rerollsLeft=3,offers={{id="attuned"}}}
 assert(not P.draft(keep,check,first,rules))
 local coverage={milestone=25,offers={{id="attuned"},{id="executioner"}}}
@@ -200,7 +200,7 @@ l.relic=first.relic
 assert(not P.nextGear(first,l))
 
 -- Single-worker simulation with a fake bracket, file store and server.
-local function fixture(start,saved)
+local function fixture(start,saved,adaptiveMode)
     local f={s=start,time=0,entries=0,actions=0,writes=0,saved=saved,board={ok=true,bracket=2,rows={{rank=2,floor=389,userId=99}}}}
     local tab={}
     function tab:AddParagraph(info)
@@ -209,8 +209,14 @@ local function fixture(start,saved)
         f[info.Title]=o
         return o
     end
+    function tab:AddButton(info) f.refresh=info.Callback end
+    function tab:AddDropdown(id,info)
+        f.favorite={Value=info.Default,SetValues=function(self,v)self.Values=v end,SetValue=function(self,v)self.Value=v end}
+        return f.favorite
+    end
     function tab:AddToggle(id,info)
         local o={Value=info.Default}
+        if id=="CCTournamentAdaptive" then f.adaptive=o; if not adaptiveMode then o.Value=false end end
         if id=="CCTournamentCore" then f.core=o end
         function o:OnChanged(fn) self.fn=fn; fn(self.Value) end
         function o:SetValue(v) self.Value=v; self.fn(v) end
@@ -229,7 +235,11 @@ local function fixture(start,saved)
     end
     packet("GetState",function() return f.s end)
     packet("GetLeaderboard",function() return f.board end)
-    packet("ConstRefund",function() error("must not reset stars") end)
+    packet("ConstRefund",function()
+        assert(adaptiveMode and not f.s.deckLocked)
+        f.refunds=(f.refunds or 0)+1
+        if not f.delayRefund then f.s.loadout.const={}; f.s.loadout.constUsed=0 end
+    end)
     packet("ConstPurchase",function(a)
         assert(not f.s.deckLocked)
         if f.reject then return {ok=false,reason="Rejected"} end
@@ -262,6 +272,7 @@ local function fixture(start,saved)
         if not f.lag then f.s.deckLocked=true end
     end)
     packet("DraftChoose",function(a)
+        assert(not a.reroll and a.option)
         f.draft=a; f.picks=(f.picks or 0)+1
         if f.rejectUpgrade then return {ok=false,reason="You've taken this as many times as you can."} end
     end)
@@ -420,7 +431,7 @@ rolls.toggle:SetValue(true)
 rolls:step(10)
 rolls.s.draft.rows={{milestone=25,rerollsLeft=3,offers={{id="whetstone"}}}}
 rolls:step(10)
-assert(rolls.picks==1 and rolls.draft.reroll)
+assert(rolls.picks==1 and rolls.draft.option==1 and not rolls.draft.reroll)
 rolls.s.draft.rows={{milestone=25,rerollsLeft=2,offers={{id="momentum"}}}}
 rolls:step(1)
 assert(rolls.picks==2 and rolls.draft.option==1)
@@ -430,13 +441,13 @@ revisit:step(10)
 duplicate.rerollsLeft=3
 revisit.s.draft.rows={keep,{milestone=75,taken="executioner",rerollsLeft=3,offers=hundred.offers},duplicate,blocked}
 revisit:step(8)
-assert(revisit.picks==1 and revisit.draft.milestone==225 and revisit.draft.reroll)
+assert(not revisit.picks)
 revisit.s.draft.rows[4]={milestone=225,rerollsLeft=2,taken="momentum",offers={{id="momentum"}}}
 revisit:step(10)
-assert(revisit.picks==2 and revisit.draft.milestone==100 and revisit.draft.reroll)
+assert(not revisit.picks)
 revisit.s.draft.rows[3]={milestone=100,rerollsLeft=2,offers={{id="bloodletter"}}}
 revisit:step(1)
-assert(revisit.picks==3 and revisit.draft.option==1 and revisit.draft.milestone==100)
+assert(revisit.picks==1 and revisit.draft.option==1 and revisit.draft.milestone==100)
 locked.toggle:SetValue(false)
 locked:step(25)
 assert(locked.resumes==2)
@@ -494,7 +505,7 @@ local season=fixture(w)
 season.board.rows[2]={rank=1,userId=7,floor=599}
 season.toggle:SetValue(true)
 season:step(10)
-assert(season.entries==1 and not season.picks)
+assert(season.entries==1 and season.picks==1)
 assert(table.concat(w.deck.attack,",")=="1000000924,1000000241,1000000113,1000000917")
 assert(table.concat(w.deck.support,",")=="1000000923,1000000011,1000000910,1000000019")
 season.show({week=24,milestone=50,offers={{id="momentum"}}})
@@ -505,11 +516,44 @@ assert(season.entries==2 and w.deck.attack[1]==1000000924 and w.deck.attack[3]==
 w.floor=600
 season.mode="free"
 season:step(5)
-assert(not season.resumes and not season.picks)
+assert(not season.resumes and season.picks==2)
 w.deckLocked=false
 table.insert(w.deaths,{f=601,t=2,w={1,2,3,4,5}})
 season:step(5)
-assert(season.entries==2 and not season.picks)
+assert(season.entries==2 and season.picks==2)
 assert(season["Tournament status"].text:find("600 cleared"))
-print("PASS Week 24 Shining One, rank 1, variants, manual drafts and floor 600 stop")
+print("PASS Week 24 Shining One, rank 1, variants, automatic drafts without rerolls and floor 600 stop")
 print("PASS Tournament: team selection, locked decks, stars, relic, drafts, learning, reload, top 2, rejection and lag")
+
+local live=state()
+live.week=24
+live.bracket=9
+live.attackerCap=4
+live.loadout={const={HP_REDUC=5,DMG_MAIN=5},constUsed=10}
+local auto=fixture(live,nil,true)
+auto.board.bracket=9
+auto.refresh()
+assert(table.find(auto.favorite.Values,"Grim Reaper") and not table.find(auto.favorite.Values,"Smoke Admiral"))
+auto.favorite.Value="Grim Reaper"
+auto.toggle:SetValue(true)
+auto:step(13)
+assert(auto.refunds==1 and auto.entries==1 and #live.deck.attack==4 and live.deck.attack[1]==4)
+assert(live.loadout.constUsed==25 and live.loadout.const.HP_DODGE==5 and not live.loadout.const.HP_REDUC)
+live.draft.rows={{milestone=25,rerollsLeft=3,offers={{id="trait_draft",trait="chrono_breaker"},{id="whetstone"}}}}
+auto:step(2)
+assert(auto.picks==1 and auto.draft.card==4 and not auto.draft.reroll)
+live.draft.rows[1].taken="trait_draft"
+live.draft.traits["4"]="chrono_breaker"
+live.draft.rows[2]={milestone=50,offers={{id="trait_draft",trait="abyss_sovereign"}}}
+auto:step(2)
+assert(auto.draft.card~=4 and table.find(live.deck.attack,auto.draft.card))
+live.draft.rows[2].taken="trait_draft"
+auto:step(10)
+assert(auto.picks==2 and auto.refunds==1)
+local delayed=fixture(state(),nil,true)
+delayed.s.loadout.const.HP_REDUC=3
+delayed.delayRefund=true
+delayed.toggle:SetValue(true)
+delayed:step(20)
+assert(delayed.refunds==1 and delayed.entries==0)
+print("PASS Adaptive runtime, bracket 9, manual carry, free refund guard, locked trait priority and no rerolls")

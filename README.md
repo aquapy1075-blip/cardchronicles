@@ -2,7 +2,7 @@
 
 ## Multi Boss + Gift ESP
 
-**1.62** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
+**1.66** uses the embedded Kamio Mint UI adapted from Animon and ACZ. All tabs share one scrolling area. The header shows version, ping and FPS. On smaller screens, tap the menu icon to open the sidebar, then select a tab. Search filters the current tab. Tap CC or use Right Ctrl to reopen the window.
 
 Auto Dungeon skips Vampire Woman and White Falcon (including their Unsealed versions), Chimera Puppeteer, Spirit Fox and Alchemy Circle. These cards cause team bleed, redirect hits onto allies or take HP from the attached attacker. Quincy King stays eligible. An optional hand with only excluded cards is skipped. A required draft with no eligible choice waits for manual input.
 
@@ -20,7 +20,15 @@ Set **Pots per roll** and **Max pots per Infinite run** to positive whole number
 
 ### Auto Tournament
 
-**Week 24** overrides the usual team and placement rules. Auto Tournament keeps climbing at rank 1 and stops requesting entries or resumes once floor 600 is cleared. A battle already running may continue. All draft picks and rerolls are manual. The starting pairs are Shining One with Witch of Envy, Double seven with Raccoon, False Archon with Calligraphy Brush and Guardian Of Secrets with Mysterious Elixir. After losses the planner can rotate Celeb 17 and Japan's Defense into the back line. Shining One stays first. The remaining team and draft strategies below apply to other weeks.
+**Adaptive DMG / Dodge** is the default. Use **Refresh weekly cards** to populate **Carry and trait priority** before enabling Auto Tournament. Leave it on Auto for automatic selection. A named carry gets the opening slot in new adaptive teams and first priority for compatible traits. A locked run keeps its existing deck. Auto Tournament starts off each session.
+
+The planner reads the weekly pool, team size and modifier. A verified rematch can change the lineup based on the enemy abilities, surviving cards and final HP. History is saved in `CardChronicles/MultiBoss/<userId>/tournament-<week>-<bracket>.json`. A matching older tournament.json is read as a fallback. See [How the planner learns from losses](TOURNAMENT-STRATEGY.md) for scoring, examples and limits.
+
+Week 24 targets floor 600 regardless of rank. Other weeks target top 2 in the current bracket. Only empty draft milestones are filled. The script never spends draft rerolls. Adaptive mode prioritizes damage and dodge, uses Evolution or Wrath with two or more Sin attackers, and refunds misplaced free Reduction stars before rebuilding an unlocked tree. Turning it off leaves the current battle and gear in place.
+
+#### Legacy modes with Adaptive off
+
+Week 24 starts with Shining One and Witch of Envy, then rotates the back line. The other legacy team rules below apply to other weeks.
 
 **Core team** is on by default. Enable **Auto Tournament** to start. A locked run keeps its current team. On a fresh entry with all ten cards available and five slots, the planner starts each new wave with these pairs.
 
@@ -36,9 +44,9 @@ The Miracle gets first priority for traits. The planner retries close losses and
 
 Auto Tournament excludes **Smoke Admiral** and **Kazutrash (Kazuma)** from new teams and saved retries. A locked team finishes with its existing cards.
 
-**Evolution** is the only relic equipped automatically for new runs. Locked teams keep their existing equipment. If the server refuses Evolution, the script waits before trying again.
+Legacy strategies use Evolution for new runs.
 
-**Constellation** never resets allocated stars. Unspent stars go to Damage, Crit, Lifesteal, HP and Dodge in that order, up to five levels per path. If all 25 stars are spent, the existing distribution stays in place. Draft priorities are unchanged.
+Legacy mode keeps allocated stars and spends unused points on the damage and dodge paths.
 
 **Shining One** in slot four of a confirmed five-enemy rematch unlocks two trials with Nameless Monster and Calligraphy Brush. Both modes try slot four first. Core next tries slot two, and regular teams try slot three. This pairing can force an enemy to attack itself or another random enemy. It cannot guarantee a hit on Shining One. The pairing is a situational exception to the Core stat cutoff.
 
@@ -68,15 +76,11 @@ Against **Hero of Humanity**, the planner lowers the priority of Villains. After
 
 **Prefer The Miracle** is off by default. When enabled, it opens with Mother Shadow and Alchemy Circle. The strongest eligible attacker by estimated weekly stats holds Holy Sword immediately before The Miracle with Witch of Envy. Nameless Monster gets Calligraphy Brush and The Last Vampire gets Cavalry Captain. Cards that retreat or redirect fatal hits cannot donate in slot 2. After attempts without progress it tries Restructurer, Six Path, Chimera Puppeteer and Majin Warrior in slot 1, then a four-card team without The Last Vampire. It falls back to regular builds if the core is unavailable or the variants run out. Chimera Puppeteer is limited to this formation's first slot. Alchemy Circle is also allowed on Mother Shadow in Relay's fifth slot against Deer Girl.
 
-Turn on **Tournament → Auto Tournament** after loading. It starts off each session. It takes over an existing run, keeps the locked team, handles drafts and resumes Fight if the floor stalls with a free battle slot. Progress on a manual run is measured from the floor where tracking started. For a fresh entry it builds a party from the current bracket's pool and tag bonuses. It can spend unused stars, equip Evolution, enter runs and spend available draft rerolls on weak offers. Turning it off stops further actions and leaves the current run and loadout in place.
-
-**Tournament upgrades** shows confirmed picks and rerolls remaining. Empty milestones come first. The planner rerolls fully blocked offers and sets a higher bar when more rolls remain. It considers support coverage, build, modifier, current bonuses and stat caps. With at least two rerolls left it can also replace weak picks, including extra Executioner stacks. **Rerolling a selected upgrade removes its current effect immediately.** A stronger replacement is not guaranteed.
-
-The planner compares eight regular builds. It rewards cards that helped clear recent floors and rotates repeated picks after four losses at the same floor. When the last defeat matches the next fight, it considers enemy dodges, crowd control, overkill, hit reactions and the opening matchup. The last 20 results and current automated attempt are stored in `CardChronicles/MultiBoss/<userId>/tournament.json` when file access is available. Learning resets for a new week or bracket.
+The active worker resumes a stalled fight when a battle slot becomes available. A manual run is measured from the floor where tracking started.
 
 After two attempts without progress on the same floor, **Last Stand** can try a carry in the last slot with a full support lineup. It avoids retreating openers and keeps Evolution equipped.
 
-The tab shows the bracket rank, second-place floor and remaining clears to pass second place. It keeps climbing at rank 3 or 4, even on a tied floor. Once ranked first or second, it lets the current attempt finish and watches the leaderboard. It resumes if displaced while enabled. Placement depends on the weekly pool, opponents and combat results.
+Outside week 24, the tab shows the bracket rank, second-place floor and remaining clears to pass second place. It keeps climbing at rank 3 or 4, even on a tied floor. Once ranked first or second, it lets the current attempt finish and watches the leaderboard. It resumes if displaced while enabled. Placement depends on the weekly pool, opponents and combat results.
 
 ### Config transfer
 

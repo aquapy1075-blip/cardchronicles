@@ -33,7 +33,10 @@ local function remainingStars(loadout)
     return 25-math.max(used,tonumber(loadout.constUsed) or 0)
 end
 -- Keep every existing level, including paths outside the preferred build.
-function P.nextGear(_,loadout)
+function P.nextGear(plan,loadout)
+    if plan.adaptive and (loadout.const.HP_REDUC or 0)>0 then
+        return "TournamentConstRefund"
+    end
     local left=remainingStars(loadout)
     if left>0 then
         for _,key in ipairs(branches) do
@@ -43,18 +46,24 @@ function P.nextGear(_,loadout)
             end
         end
     end
-    if loadout.relic~=EVOLUTION then return "TournamentRelicEquip",EVOLUTION end
+    local relic=if plan.adaptive and plan.relic=="relic_wrath" then "relic_wrath" else EVOLUTION
+    if loadout.relic~=relic then return "TournamentRelicEquip",relic end
 end
 
 local function sortScore(a,b)
     if a.score==b.score then return a.id<b.id end
     return a.score>b.score
 end
+local traits={
+    solid_frame_1={0,1},solid_frame_2={0,3},solid_frame_3={0,5},
+    sharp_edge_1={1,0},sharp_edge_2={3,0},sharp_edge_3={5,0},
+    reinforced_body={2.5,2.5},focused_strength={3.75,3.75},storm_vanguard={5,5},
+    fortune_infusion={5,5},void_hunter={7.5,7.5},divine_blessing={10,10},
+    abyss_sovereign={15,15},astral_overlord={20,20},seraphim={25,25},nephilim={30,30},chrono_breaker={35,35},
+}
 local function traitBoost(trait)
-    if trait=="abyss_sovereign" then return 1.15,1.15 end
-    if trait=="divine_blessing" then return 1.1,1.1 end
-    if trait=="solid_frame_3" then return 1,1.05 end
-    if trait=="solid_frame_2" then return 1,1.03 end
+    local t=traits[trait]
+    if t then return 1+t[1]/100,1+t[2]/100 end
     return 1,1
 end
 -- Use the same stats as the tournament history panel for the last defeat.
@@ -76,6 +85,9 @@ function P.matchup(s,api,tags)
         if i==2 then info.second=v.def.name elseif i==3 then info.third=v.def.name end
         local text=string.lower(v.def.abilityDesc or "")
         local enemy=info.enemies[v.def.name]
+        if text:find("damage reduction",1,true) or text:find("shield",1,true) then info.armor=true end
+        if text:find("every turn",1,true) or text:find("each turn",1,true) then info.scaling=true end
+        if text:find("reduce their max hp",1,true) then info.maxCut=true end
         if text:find("dodge",1,true) or text:find("negate incoming",1,true) or text:find("negate the first",1,true) then
             enemy.avoidance=true
             info.avoidance=(info.avoidance or 0)+1
@@ -102,7 +114,7 @@ function P.matchup(s,api,tags)
         if tags and info.names["Hero of Humanity"] and tags.HasTag(card.id,"villain") then
             info.villains[card.id]=true
         end
-        local dmg,hp=api.FinalCardStats(card.atk,card.hp,card.id,axes,false,{DMG_MAIN=5,HP_MAIN=5})
+        local dmg,hp=api.FinalCardStats(card.atk,card.hp,card.id,axes,false,(s.loadout or {}).const or {DMG_MAIN=5,HP_MAIN=5})
         local trait=((s.draft or {}).traits or {})[tostring(card.id)]
         local dmgMult,hpMult=traitBoost(trait)
         dmg*=dmgMult
@@ -127,6 +139,7 @@ local function pool(s,defs,base,axis)
         local d=defs[id]
         if not d or (not sup and excludedAttacker(id,d.name)) then return end
         local score=base.score(card,defs,{})
+        if score<=0 and s.adaptive and not sup then score=80 end
         if score<=0 then return end
         local name=d.name
         score=rating[name] or score
@@ -1041,6 +1054,164 @@ local function shiningPlan(cards,supports,history,floor)
     return best
 end
 
+-- Compare candidates only against attempts that ended on this exact wave.
+local anchors={["Shining One"]=455,["Sovereign of Dawn"]=392,["Magic Emperor"]=366,
+    ["Gothic Idol"]=338,["Solar Archer"]=323,["The Miracle"]=363,["The Last Vampire"]=361,
+    ["Cosmic Entity"]=390,["Blood Reaper"]=344,Noir=350}
+local helpers={["Guardian Of Secrets"]=376,["Double seven"]=355,["False Archon"]=350,
+    ["Celeb 17"]=332,["Japan's Defense"]=325,["Mother Shadow"]=345}
+function P.priority(s,defs,base,axis)
+    local result={}
+    local cards=pool(s,defs,base,axis)
+    for _,v in ipairs(cards) do
+        result[v.id]=(anchors[v.name] and anchors[v.name]+(v.donorPower-750)*0.19 or v.score)
+            -(if helpers[v.name] or v.rear then 185 else 0)
+    end
+    return result
+end
+local function adaptive(s,defs,base,axis,history,match)
+    local cards,supports=pool(s,defs,base,axis)
+    if #cards==0 then return end
+    local cap=math.min(#cards,math.clamp(tonumber(s.attackerCap) or 5,1,5))
+    local loss=setbacks(s,history)
+    local runHistory={}
+    local survivors={}
+    for i=#history,1,-1 do
+        local h=history[i]
+        if h.finish~=s.floor then break end
+        local record=table.clone(h)
+        record.gain=0
+        table.insert(runHistory,1,record)
+        local o=h.outcome
+        if match and o and o.floor==s.floor+1 then
+            for _,enemy in ipairs(o.survivors or {}) do
+                if match.names[enemy.name] then
+                    survivors[enemy.name]=(survivors[enemy.name] or 0)+1
+                end
+            end
+        end
+    end
+    local trials=coreResults(runHistory,s.floor,"Adaptive")
+    local wall,hits=nil,1
+    for name,n in pairs(survivors) do
+        if n>hits or (n==hits and wall and name<wall) then wall,hits=name,n end
+    end
+    local pinned
+    for _,v in ipairs(cards) do
+        local text=(defs[v.id].abilityDesc or ""):lower()
+        local name=v.name
+        local stat=(v.donorPower-750)*0.19
+        if anchors[name] then v.score=anchors[name]+stat end
+        if helpers[name] then v.score=helpers[name]+stat*0.45; v.rear=true end
+        if name==s.preferred then pinned=v end
+        if v.rear and helpers[name] then v.score+=12 end
+        counterScore(v,match)
+        v.pierce=text:find("ignor",1,true) and text:find("defens",1,true)
+        v.revive=text:find("fatal hit",1,true) or text:find("revive",1,true)
+        v.splash=text:find("all other enemies",1,true) or text:find("all enemies",1,true)
+        if match then
+            if wall then
+                local enemy=match.enemies[wall]
+                if enemy and enemy.punishHits and v.pierce then v.score+=42 end
+                if enemy and enemy.avoidance and v.fast and not match.punishHits then v.score+=32 end
+                if enemy and enemy.position>1 and v.splash then v.score+=32 end
+                if enemy and enemy.position==1 and v.burst then v.score+=32 end
+            end
+            if match.armor and v.pierce then v.score+=48 end
+            if match.scaling and (v.burst or name=="Gothic Idol" or name=="Shining One") then v.score+=27 end
+            if match.control and text:find("immune",1,true) then v.score+=34 end
+            if match.punishHits and v.pierce then v.score+=22 end
+            if match.avoidance and match.avoidance>0 and name=="Double seven" then v.score+=35 end
+            if match.maxCut and (name=="False Archon" or name=="Japan's Defense") then v.score-=28 end
+        end
+        local evidence=loss.results[v.id]
+        if evidence then v.score+=35*(evidence.sum/evidence.n-0.5) end
+        v.score-=math.min(45,(loss.streak[v.id] or 0)*7)
+        local openerPenalty=math.min(95, (loss.openers[v.id] or 0)*math.max(0,loss.count-2)*5)
+        v.lead=v.score-openerPenalty-(if v.rear then 185 elseif v.badLead then 90 elseif v.first then 55 else 0)
+    end
+    table.sort(cards,function(a,b) if a.lead==b.lead then return a.id<b.id end return a.lead>b.lead end)
+    local best,high=nil,-math.huge
+    local function candidate(lead,variant,swap)
+        local ranked={}
+        for _,v in ipairs(cards) do
+            if v==lead then continue end
+            local x=table.clone(v)
+            if variant=="Escort" and helpers[x.name] then x.score+=240 end
+            if variant=="Guard" and (x.revive or x.name=="Double seven" or x.name=="Guardian Of Secrets") then x.score+=60 end
+            if variant=="Burst" and (x.burst or x.pierce or x.name=="Celeb 17") then x.score+=80 end
+            if variant=="Pressure" and (x.splash or x.name=="Magic Emperor" or x.name=="Gothic Idol") then x.score+=95 end
+            if variant=="Sustain" and (x.name=="Japan's Defense" or x.name=="False Archon") then x.score+=65 end
+            table.insert(ranked,x)
+        end
+        table.sort(ranked,sortScore)
+        if swap and ranked[cap] then
+            local depth=math.min(#ranked-cap,math.floor(loss.count/4))
+            ranked[swap]=ranked[cap+depth]
+        end
+        local party={lead}
+        for i=1,cap-1 do table.insert(party,ranked[i]) end
+        local p={name="Adaptive",attack={},support={},targets={},lines={},tags=0,carry=lead.name,adaptive=true}
+        local gear=table.clone(supports)
+        local score=lead.lead*0.55
+        local sins,backline=0,0
+        local frontThreat=match and (match.avoidance or 0)>0
+        for i,v in ipairs(party) do
+            if helpers[v.name] and i>1 then
+                backline+=1
+                if backline<=2 then score+=if lead.name=="Shining One" then 21 else 10 end
+                if frontThreat and v.name=="Double seven" then score+=15 end
+                if v.name=="Guardian Of Secrets" and not lead.revive then score+=15 end
+            end
+            local idx,weight=nil,-math.huge
+            for j,g in ipairs(gear) do
+                local w=g.score
+                if i==1 and g.name=="Witch of Envy" then w+=200 end
+                if v.name=="Double seven" and g.name=="Raccoon" then w+=200 end
+                if v.name=="False Archon" and g.name=="Calligraphy Brush" then w+=180 end
+                if v.name=="Guardian Of Secrets" and g.name=="Mysterious Elixir" then w+=200 end
+                if v.revive and g.name=="Calligraphy Brush" then w-=120 end
+                if variant=="Pressure" and i==1 and frontThreat and g.name=="Turbo Granny" then w+=310 end
+                if variant=="Burst" and g.name=="Cavalry Captain" and not v.rear then w+=80 end
+                if w>weight then idx,weight=j,w end
+            end
+            local g=idx and table.remove(gear,idx)
+            p.attack[i],p.targets[i]=v.id,v.id
+            if g then p.support[i]=g.id end
+            p.tags+=math.sign(v.mult-1)
+            if s.sinIds and s.sinIds[v.id] then sins+=1 end
+            p.lines[i]=("%d. %s  +  %s"):format(i,v.name,g and g.name or "No support")
+            score+=(v.baseScore or v.score)/cap
+        end
+        p.relic=if sins>=2 then "relic_wrath" else EVOLUTION
+        p.key="Adaptive/"..table.concat(p.attack,",").."/"..table.concat(p.support,",")
+        local composition=teamKey(table.concat(p.attack,","))
+        score-=math.min(45,(loss.teams[composition] or 0)*19)
+        local r=trials[p.key]
+        if r then
+            local quality=if r.reports>0 then (r.peak+r.sum/r.reports)/2 else 0
+            score+=if r.count<math.min(r.limit,3) and quality>=0.75 then 65 else 45*quality-75-18*r.count
+        end
+        if score>high then
+            high,best=score,p
+            p.comparison=("Floor %d | %s | %s | %d setbacks"):format(s.floor+1,
+                match and match.front or "Unverified wave",variant,loss.count)
+            if wall then p.comparison..=" | Survivor: "..wall.." x"..hits end
+        end
+    end
+    for _,v in ipairs(cards) do v.baseScore=v.score end
+    for i=1,if pinned then 1 else math.min(4,#cards) do
+        local lead=pinned or cards[i]
+        for _,kind in ipairs({"Balanced","Escort","Guard","Burst","Pressure","Sustain"}) do
+            candidate(lead,kind)
+        end
+        if loss.count>0 and cap<#cards then
+            for j=1,cap-1 do candidate(lead,"Balanced",j) end
+        end
+    end
+    return best
+end
+
 local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
     local best,high=nil,-math.huge
     local cap=math.clamp(tonumber(s.attackerCap) or 5,1,5)
@@ -1189,13 +1360,18 @@ local function selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMir
 end
 
 function P.select(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
-    local p=selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
+    local p
+    if s.adaptive then
+        p=adaptive(s,defs,base,axis,history,match)
+    else
+        p=selectTeam(s,defs,base,axis,history,match,skipLastStand,preferMiracle,skipShort,coreOnly)
+    end
     if not p then return end
-    p.relic=EVOLUTION
-    -- Preserve the history field without using it to request any resets.
+    if not p.adaptive then p.relic=EVOLUTION end
+    -- Record the omitted branch for run comparisons.
     p.omit="HP_REDUC"
     local gear=s.loadout
-    if gear and gear.const and remainingStars(gear)<=0 then
+    if not p.adaptive and gear and gear.const and remainingStars(gear)<=0 then
         p.omit="mixed"
         for _,key in ipairs(branches) do
             if (gear.const[key] or 0)==0 then p.omit=key; break end
@@ -1345,35 +1521,8 @@ end
 local values={momentum=98,attuned=93,executioner=76,opening_strike=56,bloodletter=80,ironhide=69,
     whetstone=50,bulwark=43,duelist_focus=57,lone_blade=-10,twin_focus=-20,clear_mind=58,
     relic_echo=82,fireproof=28,thermal_core=33,titan_slayer=54,zealot=44,contrarian=15}
--- Replacing a locked pick forfeits it. Only revisit weak effects with a
--- second chance left. Keep the first copy of a useful stacking effect.
-function P.replaceWeak(row,s,plan)
-    local id=row.taken
-    if not id or (tonumber(row.rerollsLeft) or 0)<2 then return false end
-    local mod=(s.modifier or {}).id
-    if id=="executioner" then
-        for _,r in ipairs(s.draft.rows) do
-            if r.taken==id and r.milestone<row.milestone then return true end
-        end
-    elseif id=="fireproof" then return mod~="raging_inferno"
-    elseif id=="thermal_core" then return mod~="frozen_tundra"
-    elseif id=="contrarian" then return plan.tags>=2
-    elseif id=="opening_strike" then return mod~="boss_rush"
-    elseif id=="trait_draft" then
-        for _,o in ipairs(row.offers or {}) do
-            if o.id==id and (o.tier=="Rare" or o.tier=="Common") then
-                local pct=(o.blurb or ""):match("^%+([%d%.]+)%% damage%.$")
-                return pct~=nil and tonumber(pct)<=3
-            end
-        end
-    end
-    return false
-end
 function P.draft(row,s,plan,rules,rejected)
-    if row.taken then
-        if P.replaceWeak(row,s,plan) then return {milestone=row.milestone,reroll=true} end
-        return nil
-    end
+    if row.taken then return nil end
     local choice,value=nil,-math.huge
     local mod=(s.modifier or {}).id
     local draft=s.draft or {}
@@ -1394,6 +1543,11 @@ function P.draft(row,s,plan,rules,rejected)
         local def=rules and rules.GetUpgrade and rules.GetUpgrade(o.id)
         if def and def.maxStacks and (counts[o.id] or 0)>=def.maxStacks then continue end
         local n=values[o.id] or 35
+        if s.adaptive then
+            n=({whetstone=123,duelist_focus=121,momentum=117,opening_strike=88,executioner=87,
+                attuned=91,relic_echo=81,ironhide=25,bulwark=12,bloodletter=53})[o.id] or n
+            if o.id=="duelist_focus" and (totals.dmgPct or 0)>(totals.dodgePct or 0)*4 then n+=6 end
+        end
         local card
         if o.id=="attuned" then n*=coverage end
         if o.id=="zealot" then n+=plan.tags*14 end
@@ -1409,26 +1563,34 @@ function P.draft(row,s,plan,rules,rejected)
         if (o.id=="thermal_core" and mod=="frozen_tundra") or (o.id=="fireproof" and mod=="raging_inferno")
             or (o.id=="titan_slayer" and mod=="boss_rush") then n=105 end
         if o.needsCard or o.id=="trait_draft" then
-            for _,id in ipairs(plan.targets) do
-                if not ((s.draft or {}).traits or {})[tostring(id)] and not (row.traits or {})[tostring(id)] then card=id; break end
+            local targets=table.clone(plan.targets or {})
+            for i,id in ipairs(targets) do
+                if id==s.favoriteId then table.remove(targets,i); table.insert(targets,1,id); break end
+            end
+            local new=traits[o.trait]
+            local function merit(t) return t[1]+0.55*t[2] end
+            for _,id in ipairs(targets) do
+                local old=(draft.traits or {})[tostring(id)] or (draft.traits or {})[id]
+                    or (row.traits or {})[tostring(id)] or (row.traits or {})[id]
+                if not old or (new and traits[old] and merit(new)>merit(traits[old])
+                    and new[1]>=traits[old][1] and new[2]>=traits[old][2]) then
+                    card=id
+                    break
+                end
             end
             if not card then continue end
-            n=({Mythic=103,Legendary=89,Epic=69,Rare=56})[o.tier] or 45
-            -- A small single-card stat roll rarely beats a party-wide upgrade.
-            local pct,stat=(o.blurb or ""):lower():match("^%+([%d%.]+)%% ([%a ]+)%.?$")
-            if tonumber(pct) and (stat=="damage" or stat=="max hp" or stat=="hp") then
-                n=math.min(92,35+tonumber(pct)*3)
+            n=if new then math.min(165,39+merit(new)*4) else
+                ({Mythic=135,Legendary=89,Epic=69,Rare=56})[o.tier] or 45
+            if new and new[1]>=10 and card==targets[1] then n+=25 end
+            if not new then
+                local pct=(o.blurb or ""):lower():match("^%+([%d%.]+)%% damage")
+                if tonumber(pct) then n=math.min(130,35+tonumber(pct)*3) end
             end
         end
         if n>value then
             choice={milestone=row.milestone,option=o.index or i,card=card}
             value=n
         end
-    end
-    local left=tonumber(row.rerollsLeft) or 0
-    local threshold=if left>=3 then 82 elseif left==2 then 72 else 60
-    if left>0 and #(row.offers or {})>0 and value<threshold then
-        return {milestone=row.milestone,reroll=true}
     end
     if value>0 then return choice end
 end
