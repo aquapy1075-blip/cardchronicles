@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.64"
+local SCRIPT_VERSION = "1.65"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -271,7 +271,7 @@ return function(player, version)
     end
     function window:AddTab(info)
         local index=#self.pages+1
-        local group=({[1]="AUTOMATION",[5]="MONITOR",[7]="ACTIVITIES",[10]="SYSTEM"})[index]
+        local group=({[1]="AUTOMATION",[5]="MONITOR",[7]="ACTIVITIES",[11]="SYSTEM"})[index]
         if group then label(nav,"  "..group,xy(0,0),dim(1,-6,0,22),12,"muted",true) end
         local page=setmetatable({name=info.Title,rows={},frame=surface},pageMethods)
         self.pages[index]=page
@@ -499,6 +499,7 @@ local giftsTab = window:AddTab({Title = "Gift ESP", Icon = "gift"})
 local expeditionTab = window:AddTab({Title = "Expedition", Icon = "compass"})
 local dungeonTab = window:AddTab({Title = "Dungeon", Icon = "castle"})
 local tournamentTab = window:AddTab({Title = "Tournament", Icon = "trophy"})
+local evoTab = window:AddTab({Title = "Evo Quest", Icon = "sparkles"})
 local weatherTab = window:AddTab({Title = "Infinite", Icon = "infinity"})
 local settingsTab = window:AddTab({Title = "Settings", Icon = "settings"})
 window:SelectTab(1)
@@ -1508,7 +1509,7 @@ end
             end)
         end
         local function free()
-            return not (event.pending and event.pending.starting) and eventSlot()
+            return not event.evoStarting and not (event.pending and event.pending.starting) and eventSlot()
                 and not (enabled and sealed.selected and os.clock()>=sealed.nextAt and not pending)
         end
         if not free() then nextAt=now+2; report("Waiting for battle slot"); return end
@@ -2338,6 +2339,229 @@ end
         end
         return 0
     end
+    do
+        local createEvo=(function()
+-- BEGIN EVO QUEST
+-- One outstanding fight and one outstanding potion request at most.
+return function(ctx)
+    local self={enabled=false,done={},count=nil,note="Off",spent=0}
+    local target="greatcataclysm"
+    local order={"Meliodas","Geto","Zeref","Whitebeard","Aizen","GuyCrimson"}
+    local extras={Meliodas="Sin of Gluttony",Geto="Salmon Sorcerer",Zeref="Wizard Saint",
+        Whitebeard="Buddha Admiral",Aizen="The Thunderbolt"}
+    local list,untilAt={},{}
+    for _,folder in ipairs(order) do
+        local chain=ctx.chains[folder]
+        if chain then
+            for i=1,#chain-1 do table.insert(list,{folder=folder,name=chain[i]}) end
+            if extras[folder] then table.insert(list,{folder=folder,name=extras[folder]}) end
+        end
+    end
+    local epoch,cursor,refresh,nextAction=0,0,0,0
+    local fight,checking,potion,loaded
+    local lastWeather,stableAt
+    function self.enable(on)
+        if self.enabled==on then return end
+        epoch+=1
+        self.enabled=on
+        refresh=0
+        if on then self.note="Checking Banshoman quest"; self.spent=0
+        else self.note="Off" end
+    end
+    function self.result(r)
+        if not fight or type(r)~="table" then return end
+        if r.minibossCardName and r.minibossCardName~=fight.name then return end
+        if r.border and r.border~="Chronicle" then return end
+        if not r.rejected and (r.minibossCardName~=fight.name or type(r.won)~="boolean") then return end
+        local name=fight.name
+        local now=ctx.now()
+        fight=nil
+        ctx.release()
+        if r.rejected then
+            local locked=r.reason=="cant_fight_border" or r.reason=="invalid_border" or r.reason=="progression"
+            untilAt[name]=now+math.max(3,tonumber(r.remaining) or (if locked then 300 else 8))
+            self.note=name.." | "..tostring(r.reason or "Rejected")
+        elseif r.won then
+            checking={name=name,before=self.count,at=now}
+            self.note="Checking Soul Essence: "..name
+            refresh=0
+        else
+            untilAt[name]=now+15
+            self.note="Lost: "..name
+        end
+        nextAction=now+0.8
+    end
+    local function sync(token)
+        local row=ctx.quest()
+        if epoch~=token or not ctx.live() then return false end
+        assert(row and row.key=="banshoman","Quest sync unavailable")
+        local n=tonumber(row.n)
+        local finished=row.owned==true or (tonumber(row.step) or 0)>1 or (row.step==1 and n and n>=5)
+        if finished then n=5 end
+        if not finished and (row.status~="step" or row.step~=1) then
+            self.note="Start the Banshoman Soul Essence quest first"
+            return false
+        end
+        assert(n and n>=0 and n<=5,"Invalid quest progress")
+        if not loaded then
+            local saved=ctx.load()
+            if saved and saved.count<=n then self.done=saved.done end
+            loaded=true
+        end
+        if self.count and n<self.count then self.note="Waiting for quest sync"; return false end
+        self.count=n
+        if checking then
+            if n==checking.before+1 then
+                self.done[checking.name]=true
+                ctx.save(n,self.done)
+            elseif n==checking.before and ctx.now()-checking.at<3 then
+                self.note="Confirming progress: "..checking.name
+                return false
+            end
+            checking=nil
+        end
+        if finished then
+            ctx.stop()
+            self.note="Soul Essence complete | 5/5"
+            return false
+        end
+        refresh=ctx.now()+10
+        return true
+    end
+    function self.tick()
+        local token=epoch
+        local now=ctx.now()
+        if not self.enabled or not ctx.live() or now<nextAction then return end
+        if fight then
+            if now-fight.at<150 then return end
+            untilAt[fight.name]=now+15
+            fight=nil
+            ctx.release()
+            refresh=0
+        end
+        if now>=refresh or checking then
+            nextAction=now+1
+            if not sync(token) then
+                if not checking and token==epoch then nextAction=ctx.now()+8 end
+                return
+            end
+        end
+        now=ctx.now()
+        local key=ctx.weather()
+        if key~=lastWeather then lastWeather=key; stableAt=now+1 end
+        if potion and ctx.stock()<=potion.before-potion.amount and now-potion.at>=2
+            and (ctx.weatherAt()>=potion.at or key~=potion.key) then potion=nil end
+        if key==target then
+            if not ctx.free() then self.note="Waiting for a free battle slot"; return end
+            for _=1,#list do
+                cursor=cursor%#list+1
+                local b=list[cursor]
+                if not self.done[b.name] and (untilAt[b.name] or 0)<=now then
+                    if epoch~=token or not ctx.live() or ctx.weather()~=target then return end
+                    fight={name=b.name,at=now}
+                    self.note="Chronicle | "..b.name
+                    ctx.start(b.folder,b.name,"Chronicle")
+                    return
+                end
+            end
+            self.note="Waiting for Chronicle cooldowns or unlocks"
+            return
+        end
+        local tier=ctx.tier(key)
+        if not tier or tier>ctx.tier(target) or key=="enshroudingveil" then
+            self.note="Rolling paused | protected or unknown weather"
+            return
+        end
+        if potion then self.note="Waiting for inventory and weather confirmation"; return end
+        local amount=tonumber(ctx.batch())
+        if not amount or amount<1 or amount%1~=0 then self.note="Enter a positive whole number of pots"; return end
+        local balance=ctx.stock()
+        if balance<amount then self.note="Not enough Weather Potions for a full roll"; return end
+        if not ctx.canRoll() or now<stableAt then self.note="Waiting for weather sync"; return end
+        if epoch~=token or not ctx.live() or ctx.weather()~=key then return end
+        potion={before=balance,amount=amount,key=key,at=now}
+        self.spent+=amount
+        self.note="Requested "..amount.." Weather Potions"
+        ctx.roll(amount)
+    end
+    return self
+end
+-- END EVO QUEST
+        end)()
+        local toggle=evoTab:AddToggle("CCAutoEvoQuest",{Title="Auto Evo Quest",Default=false,
+            Description="Banshoman | Roll for Great Cataclysm, then fight Chronicle minibosses. Uses server-wide pots until 5/5 or switched off. Pauses Infinite rolls."})
+        local batch=evoTab:AddInput("CCEvoPots",{Title="Pots per roll",Default="1",Numeric=true,Finished=true})
+        local status=evoTab:AddParagraph({Title="Soul Essence",Content="Off"})
+        evoTab:AddParagraph({Title="Protected weather",Content="Resurrected, Manga, Graveyard, Celestial's Domain, Novel, Enshrouding Veil and unknown weather. Rolling resumes when safe."})
+        local file="CardChronicles/MultiBoss/"..player.UserId.."/evo-souls.json"
+        local function live() return alive and complete and not Kamio.Unloaded end
+        local function free()
+            if event.namesStarting or (event.pending and event.pending.starting) or (pending and pending.starting) then return false end
+            if enabled and sealed.selected and not pending and os.clock()>=sealed.nextAt
+                and (event.evoFreeUntil or 0)<os.clock() then return false end
+            return notifications.CanStartFight()
+        end
+        local evo=createEvo({
+            chains=importModule(RS.Shared.WorldFightProgression).CHAIN_BY_FOLDER,
+            live=live,now=serverTime,weather=weatherKey,stock=stock,free=free,
+            weatherAt=function() return weatherAt end,
+            tier=function(k) local row=weatherTools.rows[k]; return row and row.tier end,
+            batch=function() return batch.Value end,
+            canRoll=function() return serverTime()>=(weatherTools.potLock or 0) end,
+            roll=function(amount)
+                weatherTools.potLock=serverTime()+3
+                packets.ItemUseRequest:Fire({itemId="weather_potion",useCount=amount})
+            end,
+            quest=function()
+                local data=packets.CardEvoGetState:Fire()
+                for _,v in pairs(data and data.rows or {}) do if v.key=="banshoman" then return v end end
+            end,
+            load=function()
+                if isfile(file) then
+                    local v=http:JSONDecode(readfile(file))
+                    if type(v.count)=="number" and type(v.done)=="table" then return v end
+                end
+            end,
+            save=function(n,done)
+                for _,dir in ipairs({"CardChronicles","CardChronicles/MultiBoss","CardChronicles/MultiBoss/"..player.UserId}) do
+                    if not isfolder(dir) then makefolder(dir) end
+                end
+                writefile(file,http:JSONEncode({count=n,done=done}))
+            end,
+            start=function(folder,name,border)
+                local request={}
+                event.evoStarting=request
+                task.delay(4,function() if event.evoStarting==request then event.evoStarting=false end end)
+                packets.MiniBossFightRequest:Fire(folder,name,border)
+            end,
+            release=function() event.evoStarting=false end,
+            stop=function() toggle:SetValue(false) end,
+        })
+        weatherTools.evo=evo
+        toggle:OnChanged(function(on) evo.enable(on==true) end)
+        table.insert(connections,packets.MiniBossFightResult.OnClientEvent:Connect(function(r)
+            if alive and not Kamio.Unloaded then evo.result(r) end
+        end))
+        task.spawn(function()
+            local last
+            while alive and not Kamio.Unloaded do
+                task.wait(if evo.enabled then 0.5 else 1)
+                if not live() then continue end
+                setthreadidentity(8)
+                local ok,err=pcall(evo.tick)
+                if not live() then break end
+                if not ok then evo.note="Retry: "..tostring(err):sub(1,100) end
+                local names={}
+                for name in pairs(evo.done) do table.insert(names,name) end
+                table.sort(names)
+                local text=("Banshoman: %s/5 | %s | Pots requested: %d\n%s\nConfirmed: %s"):format(
+                    tostring(evo.count or "?"),weatherLabel(weatherKey()),evo.spent,evo.note,
+                    if #names==0 then "None recorded" else table.concat(names,", "))
+                if text~=last then status:SetDesc(text); last=text end
+                if not ok then task.wait(5) end
+            end
+        end)
+    end
     local recordRun
     local rollUpdate,finishRun=makeRoll({
         record=function(row) recordRun(row) end,
@@ -2358,9 +2582,11 @@ end
         current=function(slot,state)
             local now=rendererStates()[slot]
             return alive and complete and not Kamio.Unloaded and rollToggle.Value
+                and not weatherTools.evo.enabled and serverTime()>=(weatherTools.potLock or 0)
                 and now==state and now.isInfiniteMode and not now.endRequested and fightRenderer.HasFight(slot)
         end,
         send=function(amount)
+            weatherTools.potLock=serverTime()+3
             packets.ItemUseRequest:Fire({itemId="weather_potion",useCount=amount})
         end,
     })
@@ -2563,9 +2789,9 @@ end
         local ends,report=rollUpdate({
             enabled=complete and infiniteTools.enabled,minFloor=infiniteTools.minFloor,early=infiniteTools.weathers,
             roll=complete and rollToggle.Value,start=rollFloor.Value,batch=rollBatch.Value,max=rollMax.Value,targets=rollTargets.Value,
-            endOnly=endOnly,
+            endOnly=endOnly or weatherTools.evo.enabled,
         },active)
-        if not endOnly or next(ends) then rollSummary:SetDesc(report) end
+        if not endOnly or next(ends) then rollSummary:SetDesc(if weatherTools.evo.enabled and rollToggle.Value then "Rolling paused by Evo Quest" else report) end
         infiniteTools.note = if not infiniteTools.enabled then "Off" else if next(slots) then "Waiting for selected weather and minimum floor" else "Waiting for Infinite"
         for slot = 1, 2 do
             local state = states[slot]
@@ -6379,7 +6605,7 @@ local configOK, configError = pcall(function()
             if option.idx == "CCMultiEnabled" then return 4 end
             if option.idx == "CCAutoDungeon" or option.idx == "CCAutoEventBoss" or option.idx == "CCAutoGiftPickup" then return 3 end
             if option.idx == "CCExpeditionWeathers" or option.idx == "CCWeatherNotifyTypes" or option.idx == "CCInfiniteEndWeathers"
-                or option.idx == "CCInfiniteRollWeathers" or option.idx=="CCInfiniteAutoRoll" then return 3 end
+                or option.idx == "CCInfiniteRollWeathers" or option.idx=="CCInfiniteAutoRoll" or option.idx=="CCAutoEvoQuest" then return 3 end
             if option.idx == "CCWeatherSort" then return 1 end
             return 2
         end
@@ -7280,7 +7506,7 @@ end)
 -- The factory worker never owns the world/Sealed battle handle or cooldown clock.
 task.spawn(function()
     while alive and not Kamio.Unloaded do
-        if event.enabled and not event.namesStarting and (not giftPickup.busy or event.pending) then
+        if event.enabled and not event.evoStarting and not event.namesStarting and (not giftPickup.busy or event.pending) then
             setthreadidentity(8)
             local ok,err=pcall(event.tick)
             if not ok and alive and not Kamio.Unloaded then
@@ -7320,13 +7546,15 @@ local function tickRotation()
         return
     end
     if os.clock() - lastFinished < finishDelay then return end
-    if event.namesStarting or (event.pending and event.pending.starting) then return end
+    if event.evoStarting or event.namesStarting or (event.pending and event.pending.starting) then return end
     if not notifications.CanStartFight() then return end
     if rewards.IsOpen and rewards.IsOpen() then
         rewards.Close()
         return
     end
+    event.evoFreeUntil=nil
     if trySealed() then return end
+    event.evoFreeUntil=os.clock()+0.4
     local candidate
     for _ = 1, #rows do
         cursor = cursor % #rows + 1
@@ -7337,7 +7565,7 @@ local function tickRotation()
         end
     end
     if not candidate then candidate = tryBossTicket() end
-    if event.namesStarting or (event.pending and event.pending.starting) then return end
+    if event.evoStarting or event.namesStarting or (event.pending and event.pending.starting) then return end
     if not candidate or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
     if os.clock() - lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
