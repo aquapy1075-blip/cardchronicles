@@ -13,7 +13,7 @@ local function encode(v)
     local parts={} for _,k in ipairs(keys) do table.insert(parts,tostring(k)..'='..encode(v[k])) end
     return '{'..table.concat(parts,';')..'}'
 end
-local function fixture(settings, saved, stored, busy, timed)
+local function fixture(settings, saved, stored, busy, timed, starting)
     local delay=0
     local now, co, running, opened, calls, files = 100, nil, true, false, {}, {}
     local ui, buttons = {}, {}
@@ -133,7 +133,7 @@ local function fixture(settings, saved, stored, busy, timed)
         visibility=function(hidden) ui.hidden=hidden end,
         shared={DungeonConfig=cfg,CardData={CardsById=defs}},player={UserId=123},
         modules={DungeonUI_client={_P1Api=api,IsOpen=function()return opened end,Open=function()opened=true;ui.opened=true end}},
-        cleanup=cleanup,alive=function()return running end,bossPending=function()return busy end,
+        cleanup=cleanup,alive=function()return running end,bossPending=function()return busy end,bossStarting=starting,
         cancelWalk=function()assert(not busy)end,canStartFight=function()return not busy end})
     if settings then runtime.configure(settings) end
     local f={runtime=runtime,server=server,calls=calls,buttons=buttons,files=files,ui=ui}
@@ -157,6 +157,19 @@ end
     end
     check(fast.results()==1 and not fast.runtime.status().halted,"Timed scheduler completes a run")
     fast.stop()
+local locking=false
+local coordinated=fixture({enabled=true,protect=false,travel=false,hideUI=true},nil,nil,false,true,function()return locking end)
+coordinated.step(2)
+locking=true
+coordinated.step(25)
+check(coordinated.runtime.status().actions>=5 and coordinated.runtime.status().note=="Waiting for boss start confirmation","Draft during boss start, defer node without false halt")
+locking=false
+for i=1,180 do
+    coordinated.step()
+    if coordinated.results()>0 then break end
+end
+check(coordinated.results()==1 and not coordinated.runtime.status().halted,"Resume after boss start")
+coordinated.stop()
 local background=fixture({enabled=true,protect=false,travel=false,hideUI=true},nil,nil,false,true)
 for _=1,170 do
     background.step()

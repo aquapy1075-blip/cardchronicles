@@ -1,6 +1,6 @@
 -- Card Chronicles multi-boss rotation | Kamio | standalone Execute
 assert(game.GameId == 9844129216, "Run this in Anime Card Chronicles.")
-local SCRIPT_VERSION = "1.69"
+local SCRIPT_VERSION = "1.70"
 local changeIdentity = setthreadidentity
 local function setthreadidentity(level)
     if changeIdentity and not pcall(changeIdentity,level) then changeIdentity=nil end
@@ -966,6 +966,7 @@ local function storyReady(row,now)
     return not row.elf and row.selected and (not row.mini or now>=(event.evoMiniUntil or 0)) and now>=row.nextAt and now>=row.cooldownUntil
 end
 local function eventSlot()
+    if bossTickets.lock then return false,"Waiting for boss start confirmation" end
     if not notifications.CanStartFight() then return false end
     -- Yield only the next start. Confirmed fights may coexist in separate slots.
     if pending then
@@ -2514,7 +2515,7 @@ end
         local file="CardChronicles/MultiBoss/"..player.UserId.."/evo-souls.json"
         local function live() return alive and complete and not Kamio.Unloaded end
         local function free()
-            if event.namesStarting or (event.pending and event.pending.starting) or (pending and (pending.starting or pending.mini)) then return false end
+            if bossTickets.lock or event.namesStarting or (event.pending and event.pending.starting) or (pending and (pending.starting or pending.mini)) then return false end
             if enabled and sealed.selected and not pending and os.clock()>=sealed.nextAt
                 and (event.evoFreeUntil or 0)<os.clock() then return false end
             return notifications.CanStartFight()
@@ -4836,6 +4837,12 @@ return function(ctx)
             state.note = "Waiting for Auto Boss before travelling to Dungeons"
             return
         end
+        local transition=action.key=="DungeonNodeSelect" or action.key=="DungeonEnter"
+        if transition and ctx.bossStarting and ctx.bossStarting() then
+            state.note="Waiting for boss start confirmation"
+            nextAt=os.clock()+0.25
+            return
+        end
         local fp = fingerprint(s, action)
         if fp == lastAccepted and os.clock()-acceptedAt < 1.2 then
             nextAt = acceptedAt+1.2
@@ -4887,10 +4894,19 @@ return function(ctx)
         elseif action.key == "DungeonDraftPick" and not state.settings.hideUI then
             api.enter() -- Advance only the native intro UI, without consuming another run.
         elseif action.key == "DungeonNodeSelect" then
+            state.starting=true
             recordBattle(s, action)
         end
-        if not live() or not state.enabled or token ~= revision then return end
+        if not live() or not state.enabled or token ~= revision then state.starting=false; return end
+        if action.key=="DungeonEnter" and ctx.bossStarting and ctx.bossStarting() then
+            lastFingerprint=nil
+            nextAt=os.clock()+0.25
+            return
+        end
+        state.starting=transition
         local ok, result = pcall(api.invoke, action.key, table.unpack(action.args))
+        state.starting=false
+        if transition then state.settleUntil=os.clock()+0.45 end
         if not live() then return end
         nextAt = os.clock() + 1.2
         state.lastChoice = action.note
@@ -5058,6 +5074,7 @@ return function(ctx)
             setthreadidentity(8)
             local ok, err = pcall(tick)
             if not ok then
+                state.starting=false
                 if state.enabled then halt("Dungeon paused: " .. tostring(err))
                 else state.note = "Manual recording error: " .. tostring(err) end
                 warn("[CC Dungeon] " .. tostring(err))
@@ -5081,6 +5098,7 @@ end
         modules = modules, player = player, cleanup = cleanupTasks, version = SCRIPT_VERSION,
         alive = function() return alive and not Kamio.Unloaded end,
         bossPending = function() return pending ~= nil end,
+        bossStarting = function() return bossTickets.lock or (pending and pending.starting) end,
         cancelWalk = function()
             if giftPickup.busy then giftPickup.cancel("Travelling to Dungeons") end
             cancelWalk()
@@ -7646,6 +7664,47 @@ table.insert(connections, packets.BossUIData.OnClientEvent:Connect(function(data
     end
 end))
 
+-- BEGIN BOSS DUNGEON GATE
+function bossTickets.snapshot()
+    local ok,s=pcall(function() return packets.DungeonGetState:Fire() end)
+    if not ok or type(s)~="table" or s.ok==false or s.ready~=true or s.enabled==nil then return nil end
+    local r=s.run
+    if r~=nil and type(r)~="table" then return nil end
+    return {at=os.time(),stage=r and r.stage,node=r and r.current,
+        phase=if not r then "idle" elseif r.concluded then "ended" elseif r.inFight then "fight"
+            elseif r.pendingReward then "reward" elseif r.pendingHand or r.draft then "draft" else "map"}
+end
+function bossTickets.waiting()
+    if dungeonAutomation.starting or os.clock()<(dungeonAutomation.settleUntil or 0) then return true end
+    local r=dungeonAutomation.server and dungeonAutomation.server.run
+    return dungeonAutomation.enabled and not dungeonAutomation.halted and r and r.inFight and not r.concluded
+end
+function bossTickets.busy(row,reason,seconds)
+    if reason~="dungeon_busy" then return false end
+    local now=os.clock()
+    row.busyCount=math.min(4,(row.busyCount or 0)+1)
+    local delay=math.max(tonumber(seconds) or 0,0.8*2^(row.busyCount-1))
+    row.nextAt=now+delay
+    bossTickets.retryAt=row.nextAt
+    bossTickets.blocked=true
+    local before=row.beforeStart or {}
+    local audit={at=os.time(),boss=row.name or "Sealed",border=row.sentBorder or row.border,
+        before=before,ticket=not not row.skipReserved,reason=reason,retry=delay}
+    task.spawn(function()
+        setthreadidentity(8)
+        audit.after=bossTickets.snapshot()
+        pcall(function()
+            local http=game:GetService("HttpService")
+            local path="CardChronicles/MultiBoss/"..player.UserId.."/boss-dungeon.json"
+            local log=if isfile(path) then http:JSONDecode(readfile(path)) else {}
+            table.insert(log,audit)
+            while #log>30 do table.remove(log,1) end
+            writefile(path,http:JSONEncode(log))
+        end)
+    end)
+    return true
+end
+-- END BOSS DUNGEON GATE
 -- BEGIN MINI RESULTS
 table.insert(connections,packets.MiniBossUIData.OnClientEvent:Connect(function(data)
     if not alive or type(data)~="table" then return end
@@ -7672,9 +7731,11 @@ table.insert(connections,packets.MiniBossFightResult.OnClientEvent:Connect(funct
     if cd then setCooldown(row.folder,cd) end
     if result.rejected then
         row.note=tostring(result.reason or "Rejected")
+        if bossTickets.busy(row,row.note,result.secondsLeft or result.retryAfter) then return end
         local locked=row.note=="progression" or row.note:find("border") or row.note:find("locked")
         row.nextAt=lastFinished+(if locked then 60 elseif cd and cd>0 then 1 else 6)
     else
+        row.busyCount=0
         if result.won then wins+=1 else losses+=1 end
         row.note=if result.won then "Won" else "Lost"
         row.nextAt=lastFinished+2
@@ -7700,8 +7761,15 @@ table.insert(connections, packets.BossFightResult.OnClientEvent:Connect(function
     end
     if result.rejected then
         row.note = tostring(result.reason or "rejected")
+        if bossTickets.busy(row,row.note,result.secondsLeft or result.retryAfter) then
+            finishDelay=0.6
+            setMessage(row.name.." | Dungeon busy; retry without another ticket")
+            return
+        end
         row.nextAt = math.max(row.nextAt, os.clock() + 10)
     else
+        bossTickets.blocked=false
+        row.skipReserved,row.busyCount=nil,0
         if result.won then wins += 1 else losses += 1 end
         row.note = if result.won then "Won" else "Lost"
     end
@@ -7905,6 +7973,9 @@ local function trySealed()
         sealed.note = if action.challenge then "Server Challenge cooldown" else "Farm cooldown (Challenge limit reached or already cleared)"
         return false
     end
+    if bossTickets.waiting() then return true end
+    bossTickets.lock=true
+    sealed.sentBorder=action.border
     if not sealed.nativeCleared then
         if packets.UnsealedAutoSelectionClear then packets.UnsealedAutoSelectionClear:Fire() end
         sealed.nativeCleared = true
@@ -7931,6 +8002,7 @@ local function trySealed()
     pending = nil
     local reason = if ok and type(response) == "table" then tostring(response.reason or "rejected") else tostring(response)
     sealed.note = reason
+    if bossTickets.busy(sealed,reason,ok and type(response)=="table" and response.secondsLeft) then return true end
     sealed.nextAt = os.clock() + 5
     if reason == "cooldown" then
         local untilTime = os.clock() + math.max(1, tonumber(response.secondsLeft) or 5)
@@ -7964,9 +8036,13 @@ table.insert(connections, packets.UnsealedTrialFightResult.OnClientEvent:Connect
     lastFinished, finishDelay = os.clock(), 0.8
     if type(result.won) ~= "boolean" or result.rejected == true then
         sealed.note = tostring(result.reason or "Fight rejected")
+        if bossTickets.busy(sealed,sealed.note,result.secondsLeft or result.retryAfter) then return end
         sealed.nextAt = os.clock() + 5
         return
     end
+    bossTickets.blocked=false
+    sealed.busyCount=0
+    if sealed.skipReserved==fight.baseCardId and not fight.challenge then sealed.skipReserved=nil end
     local history = sealedActiveHistory(fight.baseCardId)
     if result.won then recordConfirmedSealedWin(fight, history) end
     if fight.smart then sealedApplyOutcome(history, fight, result.won) end
@@ -8010,9 +8086,10 @@ end)
 local function tryBossTicket()
     if not bossTickets.enabled or not enabled or pending or os.clock() < bossTickets.nextAt then return nil end
     local ticketId=sealed.ticketId
+    if ticketId and sealed.skipReserved==ticketId then ticketId=nil end
     local hasSelected = ticketId~=nil
     for _, row in ipairs(rows) do
-        if row.selected and not row.elf and not row.mini then hasSelected = true; break end
+        if row.selected and not row.elf and not row.mini and not row.skipReserved then hasSelected = true; break end
     end
     if not hasSelected then return nil end
     bossTickets.nextAt = os.clock() + 10
@@ -8043,12 +8120,32 @@ local function tryBossTicket()
         if not alive or Kamio.Unloaded or not enabled or not bossTickets.enabled or pending
             or event.evoStarting or event.namesStarting or (event.pending and event.pending.starting)
             or not notifications.CanStartFight() then return nil end
+        -- Reserve only the start window. Dungeon drafting and an accepted boss fight can overlap.
+        bossTickets.lock=true
+        bossTickets.nextAt=os.clock()+(if bossTickets.blocked then 3 else 1)
+        local snapshot=bossTickets.snapshot()
+        if snapshot and (snapshot.phase=="idle" or snapshot.phase=="ended") then bossTickets.blocked=false end
+        if not snapshot or snapshot.phase=="fight" or bossTickets.blocked or bossTickets.waiting() then
+            bossTickets.note=if snapshot then "Waiting for Dungeon; ticket held" else "Dungeon state unknown; ticket held"
+            renderBossTickets()
+            return nil
+        end
+        if not enabled or not alive or Kamio.Unloaded or not bossTickets.enabled or pending or event.evoStarting
+            or event.namesStarting or (event.pending and event.pending.starting) or not notifications.CanStartFight() then return nil end
+        for _,other in ipairs(rows) do if storyReady(other,os.clock()) then return nil end end
+        if row then
+            if not row.selected or row.skipReserved then return nil end
+        elseif not eligible(ticketId) then return nil end
+        local target=row or sealed
+        target.beforeStart=snapshot
+        target.skipReserved=if row then true else ticketId
         bossTickets.nextAt=os.clock()+30
         local redeemed,result=pcall(function()
             return packets.CooldownSkipRedeem:Fire({kind=option.kind,key=option.key})
         end)
         if not redeemed or type(result)~="table" or result.ok~=true then
-            bossTickets.note="Ticket not confirmed; recheck in 30 seconds"
+            if redeemed and type(result)=="table" and result.ok==false then target.skipReserved=nil end
+            bossTickets.note="Ticket not confirmed; waiting for server cooldown"
             renderBossTickets()
             return nil
         end
@@ -8064,7 +8161,9 @@ local function tryBossTicket()
         elseif sealed.data and sealed.data.baseCardId==ticketId then
             sealed.cooldownUntil=0
             sealed.ticketId=nil
-            -- Let the scheduler re-evaluate Challenge and farm on the next tick.
+            if enabled and alive and not Kamio.Unloaded and not pending and not event.evoStarting
+                and not event.namesStarting and not (event.pending and event.pending.starting)
+                and notifications.CanStartFight() then trySealed() end
         end
         return nil
     end
@@ -8081,7 +8180,7 @@ local function tryBossTicket()
     end
     for offset=1,#rows do
         local row=rows[(cursor+offset-1)%#rows+1]
-        if row.selected and not row.elf and not row.mini and (os.clock()>=row.nextAt
+        if row.selected and not row.elf and not row.mini and not row.skipReserved and (os.clock()>=row.nextAt
             or (row.cooldownKnown and row.cooldownUntil>os.clock() and row.nextAt<=row.cooldownUntil+1)) then
             for _,option in ipairs(options) do
                 if option.kind=="boss" and option.key==row.folder and (tonumber(option.remaining) or 0)>0 then
@@ -8090,6 +8189,7 @@ local function tryBossTicket()
             end
         end
     end
+    bossTickets.nextAt=os.clock()+2
     bossTickets.note = "Waiting for an eligible selected boss cooldown"
     renderBossTickets()
     return nil
@@ -8171,6 +8271,11 @@ local function tickRotation()
         rewards.Close()
         return
     end
+    if bossTickets.waiting() or os.clock()<(bossTickets.retryAt or 0) then
+        event.evoFreeUntil=os.clock()+0.4
+        setMessage("Waiting for Dungeon combat to finish")
+        return
+    end
     event.evoFreeUntil=nil
     if trySealed() then return end
     event.evoFreeUntil=os.clock()+0.4
@@ -8183,11 +8288,17 @@ local function tickRotation()
             break
         end
     end
+    if os.clock()-lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
     if not candidate then candidate = tryBossTicket() end
+    if pending or bossTickets.waiting() then return end
     if event.evoStarting or event.namesStarting or (event.pending and event.pending.starting) then return end
-    if not candidate or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
+    if not candidate or not candidate.selected or not enabled or not alive or Kamio.Unloaded or not notifications.CanStartFight() then return end
     local row = candidate
-    if os.clock() - lastAttempt < (if bossTickets.enabled then 0.6 else 2) then return end
+    bossTickets.lock=true
+    if not row.skipReserved or (row.busyCount or 0)>0 or not row.beforeStart then
+        local r=dungeonAutomation.server and dungeonAutomation.server.run
+        row.beforeStart={at=os.time(),stage=r and r.stage,node=r and r.current,phase=if r and r.inFight then "fight" else "cached"}
+    end
     pending = row
     row.starting=true
     row.startedAt = os.clock()
@@ -8225,6 +8336,10 @@ local function tickRotation()
     if pending == row then pending = nil end
     local reason = if ok and type(response) == "table" then tostring(response.reason or "unknown") else tostring(response)
     row.note = reason
+    if bossTickets.busy(row,reason,ok and type(response)=="table" and (response.secondsLeft or response.retryAfter)) then
+        setMessage(row.name.." | Dungeon busy; retry without another ticket")
+        return
+    end
     local delaySeconds = 15
     if reason == "cooldown" then
         setCooldown(row.folder, response.secondsLeft)
@@ -8241,6 +8356,7 @@ end
 task.spawn(function()
     while alive and not Kamio.Unloaded do
         local ok, err = pcall(tickRotation)
+        bossTickets.lock=false
         if not ok then
             master:SetValue(false)
             setMessage("Stopped due to an error: " .. tostring(err))

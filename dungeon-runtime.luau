@@ -507,6 +507,12 @@ return function(ctx)
             state.note = "Waiting for Auto Boss before travelling to Dungeons"
             return
         end
+        local transition=action.key=="DungeonNodeSelect" or action.key=="DungeonEnter"
+        if transition and ctx.bossStarting and ctx.bossStarting() then
+            state.note="Waiting for boss start confirmation"
+            nextAt=os.clock()+0.25
+            return
+        end
         local fp = fingerprint(s, action)
         if fp == lastAccepted and os.clock()-acceptedAt < 1.2 then
             nextAt = acceptedAt+1.2
@@ -558,10 +564,19 @@ return function(ctx)
         elseif action.key == "DungeonDraftPick" and not state.settings.hideUI then
             api.enter() -- Advance only the native intro UI, without consuming another run.
         elseif action.key == "DungeonNodeSelect" then
+            state.starting=true
             recordBattle(s, action)
         end
-        if not live() or not state.enabled or token ~= revision then return end
+        if not live() or not state.enabled or token ~= revision then state.starting=false; return end
+        if action.key=="DungeonEnter" and ctx.bossStarting and ctx.bossStarting() then
+            lastFingerprint=nil
+            nextAt=os.clock()+0.25
+            return
+        end
+        state.starting=transition
         local ok, result = pcall(api.invoke, action.key, table.unpack(action.args))
+        state.starting=false
+        if transition then state.settleUntil=os.clock()+0.45 end
         if not live() then return end
         nextAt = os.clock() + 1.2
         state.lastChoice = action.note
@@ -729,6 +744,7 @@ return function(ctx)
             setthreadidentity(8)
             local ok, err = pcall(tick)
             if not ok then
+                state.starting=false
                 if state.enabled then halt("Dungeon paused: " .. tostring(err))
                 else state.note = "Manual recording error: " .. tostring(err) end
                 warn("[CC Dungeon] " .. tostring(err))
